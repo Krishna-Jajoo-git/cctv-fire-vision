@@ -85,6 +85,26 @@ pytest -v
 
 ---
 
+## Docker (Single-Command Build & Run)
+
+The [Dockerfile](Dockerfile) uses `pytorch/pytorch:2.6.0-cuda12.4-cudnn9-runtime` and packs all dependencies from [requirements.txt](requirements.txt).
+
+```powershell
+# Build the image with a single command
+docker build -t cctv-fire-vision:phase1 .
+
+# Run config validation (GPU)
+docker run --rm --gpus all cctv-fire-vision:phase1
+
+# Run unit tests inside the container
+docker run --rm cctv-fire-vision:phase1 pytest -v
+
+# Or build and run with Docker Compose
+docker compose up --build
+```
+
+---
+
 ## Latency Definitions & Hardware Notes
 
 - **Inference Latency** (`< 80 ms / window` target): Compute time to process one 8-frame sliding window through the pipeline on a local RTX GPU.

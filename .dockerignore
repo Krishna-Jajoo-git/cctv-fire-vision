@@ -1,0 +1,33 @@
+# Virtual environments & caches
+.venv/
+venv/
+env/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.git/
+.gitignore
+
+# Large local data, weights, and outputs (mount at runtime instead)
+data/raw/*
+!data/raw/.gitkeep
+data/processed/*
+!data/processed/.gitkeep
+data/feature_cache/*
+!data/feature_cache/.gitkeep
+data/manifests/*
+!data/manifests/.gitkeep
+outputs/
+logs/
+runs/
+*.pt
+*.pth
+*.onnx
+*.engine
+
+# Docs & IDE
+docs/
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db

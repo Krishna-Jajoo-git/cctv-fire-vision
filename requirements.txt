@@ -1,0 +1,20 @@
+# Core Deep Learning & Vision
+torch>=2.2.0
+torchvision>=0.17.0
+ultralytics>=8.3.0
+opencv-python-headless>=4.9.0
+albumentations>=1.4.0
+numpy>=1.26.0,<2.0.0
+
+# Config, Data & Metrics
+PyYAML>=6.0.1
+pandas>=2.2.0
+scikit-learn>=1.4.0
+tqdm>=4.66.0
+
+# Export & Deployment (Phase 2)
+onnx>=1.16.0
+onnxruntime>=1.18.0
+
+# Testing
+pytest>=8.0.0

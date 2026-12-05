@@ -1,0 +1,72 @@
+# cctv-fire-vision: Spatiotemporal Early Fire & Smoke Detection Configuration
+
+project:
+  name: "cctv-fire-vision"
+  phase: 1
+  seed: 42
+  device: "auto"  # "auto", "cuda", "cpu"
+
+paths:
+  raw_dir: "data/raw"
+  processed_dir: "data/processed"
+  feature_cache_dir: "data/feature_cache"
+  manifests_dir: "data/manifests"
+  output_dir: "outputs"
+
+data:
+  sample_fps: 2.0         # 2-3 FPS target sampling rate
+  image_size: [640, 640]  # [height, width] (960/1280 fallback at CP0)
+  window_size: 8          # T=8 frames per sliding window
+  window_stride: 2        # stride in frames between windows
+  classes:
+    0: "fire"
+    1: "smoke"
+
+spatial_detector:
+  model_name: "yolo11s.pt"
+  weights_path: null      # optional custom checkpoint path
+  conf_threshold: 0.25
+  iou_threshold: 0.45
+  feature_layers: ["P3", "P4"]  # P3 (stride 8) primary tap + P4
+  feature_dim: 256        # backbone feature map channels for temporal head
+
+temporal_model:
+  in_channels: 256
+  hidden_channels: 64     # 2-layer ConvLSTM (64 hidden channels, 3x3 kernel)
+  kernel_size: 3
+  num_layers: 2
+  num_classes: 3          # 0: no_event, 1: fire, 2: smoke
+  dropout: 0.2
+
+physics:
+  optical_flow:
+    enabled: true
+    method: "farneback"   # ROI-restricted Farneback dense optical flow
+    max_vy_upward: 0.0    # v_y < 0 indicates upward plume motion
+    min_area_growth_rate: 0.0
+    min_edge_degradation: 0.0
+    min_flow_magnitude: 0.5
+
+decision_gate:
+  fire_threshold: 0.55
+  smoke_threshold: 0.50
+  n_of_m_required: 3      # N=3 positive windows required
+  n_of_m_window: 5        # out of M=5 consecutive windows
+  cooldown_frames: 6
+  hysteresis_delta: 0.10
+  require_physics_agreement: false
+  # Phase 2 reserved calibration & uncertainty parameters (unused in Phase 1)
+  temperature: null
+  uncertainty_threshold: null
+
+evaluation:
+  iou_threshold: 0.5
+  target_recall: 0.90
+  poisson_ci_alpha: 0.05
+  early_detection_window_sec: 10.0
+  fps_for_latency: 2.0
+
+deploy:
+  onnx_opset: 17
+  dynamic_axes: true
+  fp16: false

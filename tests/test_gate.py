@@ -1,0 +1,130 @@
+"""Unit tests for the N-of-M PersistenceGate and Phase 2 handoff stubs."""
+
+import unittest
+
+from src.decision import AlertState, FrameEvidence, PersistenceGate, calibrate, gate
+
+
+class TestPersistenceGate(unittest.TestCase):
+    """Tests for 4-value AlertState, N-of-M persistence, hysteresis, and stubs."""
+
+    def test_4_value_enum_includes_uncertain(self) -> None:
+        self.assertEqual(
+            {s.value for s in AlertState},
+            {"smoke", "fire", "uncertain", "no_event"},
+        )
+
+    def test_single_spike_does_not_confirm_alert(self) -> None:
+        pg = PersistenceGate(
+            fire_threshold=0.55,
+            smoke_threshold=0.50,
+            n_of_m_required=3,
+            n_of_m_window=5,
+            cooldown_frames=3,
+        )
+        d1 = pg.update(FrameEvidence(0, 0.0, fire_score=0.90, smoke_score=0.10))
+        self.assertEqual(d1.state, AlertState.NO_EVENT)
+        self.assertFalse(d1.alert_active)
+        self.assertEqual(d1.window_hits, 1)
+
+        d2 = pg.update(FrameEvidence(1, 0.5, fire_score=0.10, smoke_score=0.10))
+        self.assertEqual(d2.state, AlertState.NO_EVENT)
+        self.assertFalse(d2.alert_active)
+        self.assertEqual(d2.window_hits, 1)
+
+    def test_three_of_five_windows_confirm_fire_and_cooldown_expires(self) -> None:
+        pg = PersistenceGate(
+            fire_threshold=0.60,
+            smoke_threshold=0.50,
+            n_of_m_required=3,
+            n_of_m_window=5,
+            cooldown_frames=1,
+            hysteresis_delta=0.10,
+        )
+        # 2 hits + 1 miss + 1 hit = 3 hits in 4 windows -> FIRE
+        pg.update(FrameEvidence(0, 0.0, fire_score=0.70, smoke_score=0.10))
+        pg.update(FrameEvidence(1, 0.5, fire_score=0.75, smoke_score=0.10))
+        pg.update(FrameEvidence(2, 1.0, fire_score=0.10, smoke_score=0.10))
+        confirmed = pg.update(
+            FrameEvidence(3, 1.5, fire_score=0.72, smoke_score=0.10)
+        )
+        self.assertEqual(confirmed.state, AlertState.FIRE)
+        self.assertTrue(confirmed.alert_active)
+        self.assertEqual(confirmed.active_class, "fire")
+        self.assertEqual(confirmed.window_hits, 3)
+
+        # Hysteresis sustains hit at 0.52 >= (0.60 - 0.10)
+        sustained = pg.update(
+            FrameEvidence(4, 2.0, fire_score=0.52, smoke_score=0.10)
+        )
+        self.assertEqual(sustained.state, AlertState.FIRE)
+        self.assertTrue(sustained.alert_active)
+
+        # Push hits out of 5-window buffer with misses until cooldown expires
+        pg.update(FrameEvidence(5, 2.5, fire_score=0.10, smoke_score=0.10))
+        # Buffer at idx 6: [miss, hit, hit, miss, miss] -> 2 hits < 3 -> cooldown=0
+        c1 = pg.update(FrameEvidence(6, 3.0, fire_score=0.10, smoke_score=0.10))
+        self.assertEqual(c1.state, AlertState.FIRE)
+        self.assertEqual(c1.cooldown_remaining, 0)
+
+        # Next miss at idx 7 drops to NO_EVENT
+        reset_dec = pg.update(
+            FrameEvidence(7, 3.5, fire_score=0.10, smoke_score=0.10)
+        )
+        self.assertEqual(reset_dec.state, AlertState.NO_EVENT)
+        self.assertFalse(reset_dec.alert_active)
+        self.assertIsNone(reset_dec.active_class)
+
+    def test_physics_agreement_and_sigma_ignored_in_phase1(self) -> None:
+        pg = PersistenceGate(
+            fire_threshold=0.50,
+            smoke_threshold=0.50,
+            n_of_m_required=1,
+            n_of_m_window=3,
+            require_physics_agreement=True,
+        )
+        d1 = pg.update(
+            FrameEvidence(
+                0,
+                0.0,
+                fire_score=0.95,
+                smoke_score=0.80,
+                physics_consistent=False,
+                sigma=0.99,
+            )
+        )
+        self.assertEqual(d1.state, AlertState.NO_EVENT)
+        self.assertEqual(d1.reason, "physics_disagreement")
+
+        d2 = pg.update(
+            FrameEvidence(
+                1,
+                0.5,
+                fire_score=0.10,
+                smoke_score=0.85,
+                physics_consistent=True,
+                sigma=0.99,
+            )
+        )
+        self.assertEqual(d2.state, AlertState.SMOKE)
+        self.assertTrue(d2.alert_active)
+
+    def test_phase2_handoff_stubs(self) -> None:
+        logits = [1.2, -0.4, 0.8]
+        self.assertEqual(calibrate(logits, temperature=1.5), logits)
+        self.assertTrue(gate(0.7, 0.6, flow_consistent=True, sigma=0.5))
+        self.assertFalse(gate(0.7, 0.6, flow_consistent=False, sigma=0.0))
+
+    def test_reset_and_score_validation(self) -> None:
+        pg = PersistenceGate(n_of_m_required=2, n_of_m_window=3)
+        pg.update(FrameEvidence(0, 0.0, fire_score=0.8, smoke_score=0.1))
+        pg.reset()
+        self.assertEqual(pg.state, AlertState.NO_EVENT)
+        self.assertEqual(pg.window_hits, 0)
+
+        with self.assertRaises(ValueError):
+            pg.update(FrameEvidence(1, 0.5, fire_score=1.2, smoke_score=0.1))
+
+
+if __name__ == "__main__":
+    unittest.main()

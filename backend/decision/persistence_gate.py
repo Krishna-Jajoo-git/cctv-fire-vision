@@ -3,7 +3,7 @@
 from collections import deque
 from typing import Deque, Optional, TypeVar
 
-from src.decision.state import AlertState, FrameEvidence, GateDecision
+from backend.decision.state import AlertState, FrameEvidence, GateDecision
 
 T = TypeVar("T")
 

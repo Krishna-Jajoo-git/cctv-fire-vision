@@ -6,7 +6,7 @@ services:
     image: cctv-fire-vision:phase1
     container_name: cctv-fire-vision
     volumes:
-      - ./configs:/app/configs:ro
+      - ./shared:/app/shared:ro
       - ./data:/app/data
       - ./outputs:/app/outputs
     deploy:
@@ -16,4 +16,4 @@ services:
             - driver: nvidia
               count: 1
               capabilities: [gpu]
-    command: ["python", "run_eval.py", "--config", "configs/config.yaml", "--dry-run"]
+    command: ["python", "run_eval.py", "--config", "shared/configs/config.yaml", "--dry-run"]

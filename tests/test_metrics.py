@@ -2,7 +2,7 @@
 
 import unittest
 
-from src.eval.metrics import (
+from model.eval.metrics import (
     compute_binary_metrics,
     compute_ece,
     compute_fah_poisson_ci,

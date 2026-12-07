@@ -1,6 +1,6 @@
 """Evaluation metrics for frame-level and event-level fire/smoke detection."""
 
-from src.eval.metrics import (
+from model.eval.metrics import (
     BinaryMetrics,
     compute_binary_metrics,
     compute_ece,

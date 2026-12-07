@@ -1,0 +1,297 @@
+PHASE 1 ENGINEERING IMPLEMENTATION PLAN  •  3-MEMBER WORK ALLOCATION
+Video-Only Spatiotemporal Fire & Smoke Detection Framework
+Version: Phase 1 (Detection Engine + Verified Evaluation)   |   Duration: 15 Working Days   |   Team: 3 Members   |   Status: Scope-Locked
+This implementation plan defines the technical milestones, balanced 3-member module ownership, day-by-day engineering schedule, critical checkpoints, and risk fallback protocols for Phase 1. Phase 1 delivers a reproducible, video-only spatiotemporal smoke and fire detection engine that demonstrably outperforms a spatial-only baseline on a leakage-free, video-level split with honest latency and false-alarm metrics. Uncertainty quantification, temperature calibration, cross-domain generalization, and edge/cloud deployment are strictly scoped to Phase 2 as explicit handoff contracts.
+1. Project Scope & Architecture Summary
+Project Title: An Uncertainty-Aware and Latency-Optimized Spatiotemporal Deep Learning Framework for Early Smoke Emergence Detection in Video Surveillance
+Phase 1 Objective: Build and empirically validate the core detection engine (spatial detector + temporal aggregation + emergence physics + persistence gate) and prove measurable false-alarm and early-detection gains over a spatial-only baseline.
+Input Modality: Exclusively RGB surveillance video streams (CCTV, drone patrols, fixed industrial cameras). Audio, infrared, and auxiliary sensor metadata are excluded.
+Architecture Class (Phase 1): Hybrid spatiotemporal unimodal pipeline — localized spatial detection (YOLO11s), temporal sequence modeling over an 8-frame sliding window (2-layer ConvLSTM), ROI-restricted motion physics (Farnebäck optical flow), and a deterministic N-of-M persistence gate. No stochastic inference in Phase 1.
+Two Distinct Latency Metrics (Do Not Conflate)
+Metric
+Operational Definition
+Phase 1 Target
+Inference Latency
+Compute time required to process one 8-frame sliding window through the full pipeline
+< 80 ms / window on local RTX GPU
+Detection Delay (TTD)
+Time-to-Detection elapsed from initial smoke emergence in video to first verified alert
+3–6 s; reported honestly per dataset
+Note: Phase 1 does not claim sub-second detection delay (TTD). Sub-second specifications refer strictly to per-window compute inference latency.
+Phase 1 vs. Phase 2 Scope Boundary
+In Scope — Phase 1 (Detection Engine & Evaluation)
+Out of Scope — Deferred to Phase 2 (Handoff Stubs)
+YOLO11s spatial baseline detector (2 classes: fire, smoke)
+Monte Carlo Dropout / epistemic variance estimation (σ²)
+Frozen-feature 2-layer ConvLSTM temporal sequence head
+Post-hoc temperature scaling & ECE calibration optimization
+ROI-restricted Farnebäck optical flow emergence head
+Adaptive uncertainty-driven decision thresholds (τ_var)
+Deterministic N-of-M temporal persistence gate (3-of-5 windows)
+Cross-domain generalization benchmark (FIgLib, unseen cameras)
+mAP, TTD, FAH + 95% Poisson CI, latency, FPS, peak VRAM
+ONNX FP16 / TensorRT export, FastAPI service, AWS deployment
+3-seed evaluation, component ablations, demo reel, tagged release
+Domain adaptation & self-supervised temporal pretraining
+Technical Stack & Dependencies (Phase 1)
+Core Runtime: Python 3.11/3.12, PyTorch 2.x (stable), CUDA 12.x, cuDNN 8.9+, OpenCV (headless), Albumentations, NumPy, pandas.
+Spatial Backbone: Ultralytics YOLO11s (YOLOv8s fallback), COCO-initialized, fine-tuned for 2 classes (fire, smoke). Forward hooks attached to P3/C2f and P4 layers; P3 (stride 8) serves as the primary tap to preserve small, early-stage smoke plumes.
+Temporal Modeling: 2-layer ConvLSTM (64 hidden channels, 3×3 kernel) operating over an 8-frame sliding window sampled at 2–3 FPS, trained on offline NVMe-cached backbone features (backbone frozen).
+Emergence Physics: Farnebäck dense optical flow restricted to candidate bounding-box ROIs — computing mean vertical velocity (v̄y < 0 upward), bounding-box expansion rate d(Area)/dt, and regional edge-gradient degradation.
+Decision Gate: Deterministic N-of-M persistence check (3 of 5 consecutive windows) combining spatial confidence, temporal score, and optical flow consistency across 3 active operational states.
+Evaluation & Reproducibility: One-command evaluation harness computing mAP@50, mAP@50:95, precision, recall, F1, TTD, FAH/hour with Poisson 95% CI, inference latency, FPS, and peak VRAM under Git version control, pinned dependencies, fixed seeds, and SHA-256 dataset manifests.
+Dataset Foundation & Mandatory Day-1 Checks
+Dataset Role
+Target Corpora & Composition
+Spatial Training (Static Image Sets)
+D-Fire, FASDD (documented as image-level corpora where true video-level splitting is not possible)
+Temporal Sequences & TTD Ground Truth
+MIVIA Smoke Dataset (primary sequence benchmark); FIgLib held out strictly for Phase 2
+Hard Negatives (Visual Distractors)
+Curated subset of UCF-Crime plus challenging distractors: steam, low fog, exhaust plumes, sun glare, industrial dust
+Negative-Only Streams (FAH Benchmark)
+UCF-Crime negative streams + ≥ 30 minutes of self-recorded corridor and traffic surveillance footage
+Mandatory Day-1 Data Verification Protocol (Member 1)
+License & Access Audit: Verify usage licenses and download integrity for every corpus on Day 1.
+Source-Clip Grouping: Group images by source clip/scene to prevent near-duplicate leakage across splits (explicitly document image-set limitations for D-Fire/FASDD).
+Resolution vs. Stride Check: Compute annotated smoke bounding-box size distribution against input resolution (640 px) and P3 stride-8 receptive field.
+Decision State Machine (Phase 1 — 4-Value Enum, 3 Active States)
+State
+Phase 1 Status
+Trigger Condition & Operational Behavior
+SMOKE
+Active Alert
+Candidate passes spatial confidence threshold, upward/expanding ROI optical flow verified, and persists across ≥ 3 of 5 windows.
+FIRE
+Active Alert
+High spatial fire confidence + luminance/chromatic signature + persistent bounding-box geometry across N-of-M windows.
+UNCERTAIN
+Reserved (Log-Only)
+Reserved enum bucket for low-confidence borderline candidates; logged silently in Phase 1 (never triggers alerts). Phase 2 attaches σ² here.
+NO_EVENT
+Active Normal
+Background frames, verified negative distractors, or transient candidates rejected by the N-of-M persistence gate.
+2. Balanced 3-Person Work Division & Ownership Matrix
+To maximize parallel execution across the 15-day timeline without blocking dependencies, engineering ownership is divided into three cohesive tracks: (1) Data Engineering, Clip Pipeline & Benchmarking, (2) Spatiotemporal Modeling & Smoke Emergence Physics, and (3) Decision Gate, Evaluation Ops & Release Delivery.
+Cross-Team Interface & Data Flow Architecture
+Member 1 (Data & Benchmark Lead) ──► Delivers cleaned video-level splits, 2–3 FPS 8-frame sliding-window loaders, hard-negative pools, and TTD/FAH ground truth to Members 2 & 3.
+Member 2 (Spatiotemporal & Physics Lead) ──► Trains YOLO11s, caches P3/P4 features, trains 2-layer ConvLSTM, and extracts ROI Farnebäck kinematics (v̄y, dA/dt, edge degradation) for Member 3.
+Member 3 (Decision Gate & Eval Ops Lead) ──► Consumes spatial/temporal/flow signals into the N-of-M state machine, tunes fixed-recall thresholds, runs 3-seed latency/FAH benchmarks, and packages the final release.
+Module Ownership & Handoff Deliverables (P1-A through P1-G)
+Module
+Module Name
+Primary Owner
+Co-Owner / Support
+Days
+Core Deliverable
+P1-A
+Video Ingestion, Preprocessing & Clip Loader
+Member 1
+—
+D1–D4
+Cleaned corpora, datasheet, 2–3 FPS extractor, 8-frame window generator, leakage-free splits
+P1-B
+Spatial Detection & Feature Extraction Baseline
+Member 2
+—
+D1–D6
+Fine-tuned YOLO11s weights, P3/P4 forward hook extractor, spatial baseline metrics
+P1-C
+Temporal Sequence Modeling (Cache + ConvLSTM)
+Member 2
+—
+D7–D9
+NVMe offline feature store, trained 2-layer ConvLSTM temporal head
+P1-D
+Smoke Emergence & Optical Flow Analyzer
+Member 2
+—
+D9–D11
+ROI Farnebäck kinematics extractor (v̄y, dA/dt, edge-gradient degradation)
+P1-E
+Persistence Gate & Threshold Tuning
+Member 3
+—
+D3–D13
+Deterministic N-of-M state machine, 3-state gate, fixed-recall threshold calibration
+P1-F
+Evaluation, Ablation & Statistics Harness
+Member 1
+Member 3
+D2–D13
+One-command eval CLI: mAP, TTD, FAH + Poisson 95% CI, latency, 3-seed ablation tables
+P1-G
+Reporting, Demo Reel & Reproducible Release
+Member 3
+Member 1 & 2
+D14–D15
+Compiled technical report, annotated demo video, clean-env repro verification, Git release tag
+Detailed Role Charters & Report Writing Responsibilities
+Team Role
+Owned Modules
+Technical Responsibilities & Deliverables
+Assigned Report Sections
+Member 1Data Engineering, Clip Pipeline & Benchmarking Lead
+P1-A (Lead)P1-F (Lead)P1-G (Contributor)
+• Multi-corpus ingestion normalizing D-Fire, FASDD, MIVIA, and UCF-Crime into unified sequence directories.• Datasheet documenting licenses, source-clip grouping, bounding-box scale census, and split policy.• Multi-threaded 2–3 FPS extractor & 8-frame sliding-window generator (≥ 1.5× GPU consumption rate).• Curated hard-negative distractor library (steam, dust, exhaust, fog, glare) + ≥ 30 min self-recorded stream.• Automated mAP, TTD, and FAH evaluation suite with 95% Poisson CIs and per-condition slices.
+• Section 3: Dataset Preparation & Splits• Section 4: Experimental Setup• Section 6: Quantitative Results• Section 7: Cross-Stream Analysis
+Member 2Spatiotemporal Modeling & Smoke Emergence Lead
+P1-B (Lead)P1-C (Lead)P1-D (Lead)P1-G (Contributor)
+• Fine-tuned YOLO11s 2-class (fire, smoke) checkpoint with verified convergence.• Zero-overhead forward hooks at P3 (stride 8) and P4 layers.• NVMe offline feature caching pipeline and trained 2-layer ConvLSTM (64 ch, 3×3) temporal head.• ROI-restricted Farnebäck optical flow module computing upward velocity (v̄y < 0), area growth d(Area)/dt, and edge-contrast degradation.• Error analysis on faint plumes and component ablation interpretations (Spatial → +ConvLSTM → +Flow).
+• Section 2: Proposed Methodology• Section 2.1: Spatiotemporal Architecture• Section 2.2: Motion Physics Integration• Section 6.2: Component Ablations
+Member 3Decision Gate, Evaluation Ops & Delivery Lead
+P1-E (Lead)P1-F (Co-Owner)P1-G (Lead)
+• Shared 4-value state enum (with UNCERTAIN reserved) and centralized threshold configuration.• Deterministic N-of-M (3-of-5) persistence state machine fusing spatial, temporal, and flow signals.• Fixed-recall (≥ 90%) threshold sweep minimizing FAH across 3 random seeds.• Per-stage inference latency (ms/window), FPS, and peak VRAM instrumentation + 10-min stability test.• Phase 2 handoff interface stubs, annotated demo reel rendering, clean-env repro audit, and Git release tag.
+• Section 2.3: Decision Gate Logic• Section 5: Latency & Resource Profiling• Section 8: Limitations & Failure Modes• Section 9: Phase 2 Handoff Contracts
+3. Day-by-Day 15-Day Execution Schedule
+Day
+Milestone / Phase
+Member 1 (Data & Bench)
+Member 2 (Models & Physics)
+Member 3 (Gate & Eval Ops)
+D1
+Setup & Data Census
+Audit corpus licenses/access; compute smoke box-size vs. 640 px res; group images by source clip
+Pin PyTorch/CUDA/Ultralytics env; pull YOLO11s weights; prototype P3/P4 forward hooks
+Initialize Git repo, 4-value state enum (3 active), metrics spec, and structured logger
+D2
+Preprocessing & Baselines
+Build 2–3 FPS frame extractor, unified dirs, video-level splits, and negative pool
+Run zero-shot YOLO11s sanity check on 100 sample frames; verify hook tensor shapes
+Define exact TTD and FAH formulas; write unit tests for mAP, TTD, and Poisson CI
+D3
+CP0: Data Ready
+Finalize cleaned annotations; publish dataset datasheet & SHA-256 manifest
+Configure YOLO11s fine-tuning hyperparameters and baseline evaluation script
+Implement FIFO sliding-window buffer and N-of-M persistence gate skeleton
+D4
+Spatial Training
+Run loader QA, throughput benchmark, and stage negative video streams
+Launch YOLO11s fine-tuning on D-Fire + FASDD; monitor loss and class balance
+Integrate N-of-M gate skeleton with evaluation harness interfaces
+D5
+Spatial Training
+Collect and trim ≥ 30 min self-recorded negative corridor/traffic video streams
+Continue YOLO11s training; evaluate interim mAP@50 on held-out validation split
+Populate initial spatial-only baseline metrics table and VRAM profiler
+D6
+CP1: Spatial Baseline
+Archive spatial baseline metrics & verify video-level split integrity
+Lock YOLO11s spatial checkpoint; verify P3/P4 hook extraction without memory leaks
+Execute duplicate-hash leakage audit across train/val/test splits
+D7
+Temporal Modeling
+Verify and refine frame-accurate TTD emergence timestamps on MIVIA sequences
+Run offline NVMe feature caching pass across all sequence windows
+Build per-module inference-latency and peak-VRAM benchmark probe
+D8
+Temporal Modeling
+Validate multi-threaded clip batching throughput (target ≥ 1.5× GPU consumption)
+Train 2-layer ConvLSTM (64 ch, 3×3) on cached P3/P4 features (backbone frozen)
+Wire end-to-end inference pipeline: Spatial Detector → ConvLSTM → Gate
+D9
+Emergence Physics
+Assemble curated hard-negative validation set (steam, fog, exhaust, glare, dust)
+Implement ROI Farnebäck optical flow: v̄y < 0, d(Area)/dt, and edge degradation
+Merge ConvLSTM temporal score into gate; run Ablation #1 (Spatial vs. +ConvLSTM)
+D10
+Emergence Physics
+Finalize automated TTD measurement harness on MIVIA positive sequences
+Integrate flow consistency features into decision head; run Ablation #2 (+Flow)
+Execute threshold sweep at fixed recall (≥ 90%) to map FAH trade-off curve
+D11
+CP2: Integration
+Execute 10-minute continuous video stream stability & loader throughput test
+Assist debugging any feature-shape or optical-flow edge cases during stress run
+Verify deterministic end-to-end execution (zero OOM, zero NaN, < 80 ms/window)
+D12
+FAH & Tuning
+Run multi-hour negative-only stream evaluation to measure empirical FAH
+Conduct error analysis on faint/low-contrast smoke misses and false triggers
+Lock operating thresholds maximizing FAH reduction at ≥ 90% recall
+D13
+CP3: Eval Freeze
+Freeze full evaluation matrix, per-condition slices, and dataset logs
+Complete final 3-seed component ablation runs and verify reproducibility
+Compute 3-seed mean/std statistics and 95% Poisson confidence intervals on FAH
+D14
+Reporting & Demo
+Draft Dataset, Experimental Setup, Quantitative Results, and Cross-Stream sections
+Draft Methodology, Spatiotemporal Architecture, Motion Physics, and Ablation sections
+Draft Decision Gate, Latency, Limitations, and Phase 2 Handoff sections; render demo reel
+D15
+CP4: Release
+Execute clean-environment end-to-end reproducibility test from raw video
+Perform final code cleanup, type hints, and inline docstrings across P1-B/C/D
+Tag final Phase 1 release in Git, compile final PDF report, and validate demo video
+4. Critical Checkpoints & Engineering Risk Fallbacks
+Mandatory Checkpoint Gate Criteria (CP0 – CP4)
+Checkpoint
+Day
+Owner(s)
+Objective Exit / Gate Criteria
+CP0 — Data Ready
+Day 3
+Member 1(All sign-off)
+≥ 60% of annotated smoke boxes resolvable at P3 stride-8 scale (or input resolution raised); splits documented; zero source-clip overlap across splits; licenses cleared or fallback corpora logged.
+CP1 — Spatial Baseline
+Day 6
+Member 2 &Member 3
+Smoke mAP@50 ≥ 0.70 on video-held-out split (calibrated from initial run); duplicate-hash leakage check passes; P3/P4 forward hooks extract tensors with zero memory leak.
+CP2 — Integration
+Day 11
+Member 1 &Member 3
+Full pipeline runs 10 minutes of continuous video without OOM or NaN; latency < 80 ms/window; spatial-vs-temporal ablation table generated; data loader throughput ≥ 1.5× GPU rate.
+CP3 — Eval Freeze
+Day 13
+All Members
+FAH reported at recall ≥ 0.90 with 95% Poisson CI over ≥ 10 hours of negative footage; all 3 seeds completed; model weights, thresholds, and dataset splits frozen.
+CP4 — Release
+Day 15
+Member 3(All sign-off)
+Single CLI command reproduces metrics from raw video in a clean virtual environment; technical report compiled; Git repository tagged; annotated demo reel verified.
+Engineering Risk Fallback Safeguards
+Risk Scenario & Trigger
+Owner
+Pre-Approved Fallback Action & Validity Guardrail
+Risk 1 (D7–D9): ConvLSTM yields minimal gain over frozen backbone features
+Member 2 &Member 3
+Replace ConvLSTM with temporal confidence pooling + tracker persistence (3-of-5 confirmation). Uses ~10% of compute while preserving most FAH reduction. Keep spatial backbone and gate unchanged so ablations remain valid.
+Risk 2 (Day 1): Early smoke plumes too small to resolve at 640 px
+Member 1 &Member 2
+Increase input resolution to 960/1280 px or enable tiled inference; re-baseline mAP and verify peak VRAM. Decide strictly at CP0 before multi-day training.
+Risk 3 (Day 1): Dataset download or license approval delays
+Member 1
+Initiate training immediately on D-Fire + self-recorded footage; ingest FASDD, MIVIA, and UCF-Crime incrementally as cleared, logging every substitution in the datasheet.
+Risk 4 (Day 12): Insufficient negative footage hours for tight FAH CI
+Member 1 &Member 3
+Report FAH honestly with its exact 95% Poisson confidence interval and total evaluated hours; supplement with additional self-recorded corridor/traffic streams. Never report an unquantified point estimate.
+Risk 5 (D4–D8): Local GPU VRAM or compute bottlenecks
+Member 2
+Use batch size 1–2 at 640 px with gradient accumulation; keep spatial backbone frozen and cache P3/P4 features to NVMe so ConvLSTM training completes in minutes rather than hours.
+5. Phase 2 Handoff Contracts & Phase 1 Definition of Done
+Phase 2 Interface Stubs (Define Signatures Only — Do Not Implement in Phase 1)
+Interface / File
+Owner
+Phase 1 Stub Specification
+gate(spatial_conf, temporal_score, flow_consistent, sigma=None)
+Member 3
+Accepts optional sigma parameter and ignores it in Phase 1 deterministic logic.
+calibrate(logits, temperature=None)
+Member 3
+Implemented as a pass-through identity transform until Phase 2 temperature scaling.
+export_onnx(model, path)
+Member 2
+Function signature defined in deployment module; raises NotImplementedError in Phase 1.
+state.py & config.yaml
+Member 3
+4-value enum includes UNCERTAIN; all decision thresholds isolated in one config file for Phase 2 adaptive swap.
+metrics.py
+Member 1
+ECE (Expected Calibration Error) and reliability-diagram hook functions present as no-op stubs.
+Phase 1 Definition of Done (Acceptance Checklist)
+Reproducible Execution: One single CLI command reproduces every reported metric directly from raw video streams in a clean environment.
+Empirical Temporal Gain: Temporal verification (ConvLSTM or temporal pooling fallback) measurably reduces FAH at equal recall (≥ 90%) compared to the spatial-only YOLO11s baseline.
+Statistical Rigor: All results are evaluated on a verified video-level held-out split with per-condition slices, 95% Poisson CIs, and 3 random seeds.
+Honest Latency Reporting: Per-window compute inference latency (< 80 ms) and end-to-end detection delay (TTD, 3–6 s) are reported separately and transparently.
+Complete Release Package: Git repository tagged, final technical report compiled, annotated demo reel rendered, and Phase 2 handoff stubs documented.

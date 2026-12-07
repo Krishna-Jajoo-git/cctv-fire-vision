@@ -4,8 +4,8 @@ import argparse
 from pathlib import Path
 from typing import Any, Dict
 
-from src.utils.logger import get_logger
-from src.utils.seed import set_seed
+from model.utils.logger import get_logger
+from model.utils.seed import set_seed
 
 
 def load_config(config_path: Path) -> Dict[str, Any]:
@@ -33,7 +33,7 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument(
         "--config",
         type=Path,
-        default=Path("configs/config.yaml"),
+        default=Path("shared/configs/config.yaml"),
         help="Path to YAML configuration file.",
     )
     parser.add_argument(
@@ -60,7 +60,7 @@ def main() -> None:
 
     logger.info(
         "Phase 1 scaffold initialized. Dataset evaluation pipeline will be "
-        "wired in Phase 2 (see src/data/, src/models/, src/eval/)."
+        "wired in Phase 2 (see model/data/, model/detectors/, model/eval/)."
     )
 
 

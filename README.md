@@ -1,4 +1,4 @@
-# cctv-fire-vision
+﻿# cctv-fire-vision
 
 A video-only spatiotemporal early fire and smoke detection framework built on **PyTorch 2.x** and **Ultralytics YOLO11s**, designed to detect early smoke emergence while suppressing false alarms from visually similar distractors (fog, clouds, steam, dust, and glare).
 
@@ -28,6 +28,8 @@ A video-only spatiotemporal early fire and smoke detection framework built on **
 6. **Evaluation & Deployment (`model/eval/`, `model/deploy/`)**
    - [metrics.py](model/eval/metrics.py): Binary classification metrics, Time-to-Detection (`TTD`), and False Alarms per Hour (`FAH`) with **95% Poisson confidence intervals**.
    - [export.py](model/deploy/export.py): Phase 2 ONNX (`export_onnx`) and TensorRT (`build_tensorrt_engine`) export interfaces.
+7. **Frontend (`frontend/my-app/`)**
+   - Vite + React + TypeScript monitoring console UI (Phase 1 demo/mock view) showing live feed status, alert states, and evaluation metrics.
 
 ---
 
@@ -48,20 +50,24 @@ cctv-fire-vision/
 │   ├── deploy/                  # ONNX / TensorRT export stubs
 │   └── utils/                   # Structured logging & deterministic seeding
 ├── backend/                     # [Backend Track]
-│   ├── api/                     # FastAPI REST & WebSocket service
+│   ├── api/                     # API package (Phase 2 service wiring placeholder)
 │   └── decision/                # AlertState & PersistenceGate (3-of-5)
 ├── frontend/                    # [Frontend Track]
-│   └── src/                     # types/, mocks/, services/, components/
+│   └── src/
+│       ├── types/               # Auto-generated OpenAPI types (api.d.ts)
+│       ├── mocks/               # Offline mock stream fixtures
+│       ├── services/            # REST & WebSocket API client
+│       └── components/          # VideoOverlay, GateStatus, Physics, Timeline, Metrics
 ├── shared/                      # [Shared Single Source of Truth]
 │   ├── configs/config.yaml      # Centralized model, gate, physics, and eval config
-│   └── contracts/openapi.json   # Shared Backend <-> Frontend OpenAPI schema
+│   └── contracts/               # Shared OpenAPI schema (openapi.json)
 ├── data/                        # Raw, processed, cached P3/P4 features & manifests
-├── docs/                        # Proposals & implementation plans
-├── tests/                       # Unit & API tests
-├── Dockerfile
-├── docker-compose.yml
-├── requirements.txt
-└── run_eval.py
+├── docs/                        # Plans & parallel dev guides
+├── tests/                       # Unit & API tests (test_gate.py, test_metrics.py)
+├── Dockerfile                   # Single-command CUDA container build
+├── docker-compose.yml           # GPU-enabled compose service
+├── requirements.txt             # Python dependencies
+└── run_eval.py                  # CLI evaluation & config validation entrypoint
 ```
 
 ---
@@ -97,6 +103,21 @@ uvicorn backend.api.app:app --host 0.0.0.0 --port 8000 --reload
 
 # Run unit tests
 pytest -v
+```
+
+### 4. Run Frontend (Monitoring Console)
+
+```powershell
+cd frontend/my-app
+npm install
+npm run dev
+```
+
+For a production build:
+
+```powershell
+npm run build
+npm run preview
 ```
 
 ---

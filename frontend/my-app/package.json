@@ -1,8 +1,9 @@
-{
-  "name": "my-app",
+﻿{
+  "name": "cctv-fire-vision-frontend",
   "private": true,
   "version": "0.0.0",
   "type": "module",
+  "description": "Monitoring console UI for the CCTV Fire & Smoke Vision Phase 1 project.",
   "scripts": {
     "dev": "vite",
     "build": "tsc -b && vite build",

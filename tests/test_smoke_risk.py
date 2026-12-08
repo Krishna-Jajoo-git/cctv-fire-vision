@@ -1,4 +1,4 @@
-from src.decision.smoke_risk import (
+from backend.decision.smoke_risk import (
     ESCALATE,
     FIRE,
     INVESTIGATE,

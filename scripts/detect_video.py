@@ -14,10 +14,10 @@ from pathlib import Path
 import cv2
 from ultralytics import YOLO
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1]))  # allow "from src..."
-from src.decision.persistence_gate import PersistenceGate  # noqa: E402
-from src.decision.smoke_risk import TIER_RANK, SmokeRiskTracker  # noqa: E402
-from src.decision.state import AlertState, FrameEvidence  # noqa: E402
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))  # allow imports from the project root
+from backend.decision.persistence_gate import PersistenceGate
+from backend.decision.smoke_risk import TIER_RANK, SmokeRiskTracker
+from backend.decision.state import AlertState, FrameEvidence
 
 
 def parse_args() -> argparse.Namespace:

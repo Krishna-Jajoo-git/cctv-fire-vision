@@ -1,0 +1,95 @@
+A Spatiotemporal Attention-Based Deep Learning Framework for Early Fire and Smoke Detection with False Alarm Reduction in Video Surveillance
+Problem Statement:
+Traditional fire and smoke detection systems often rely on physical sensors or image-based detection techniques, which may experience delays and generate false alarms under challenging environmental conditions. Factors such as fog, clouds, dust, steam, varying illumination, and complex backgrounds make accurate fire and smoke identification difficult in video surveillance systems. There is a need for an intelligent deep learning framework that can analyze spatial and temporal information from consecutive video frames to enable early fire and smoke detection. The proposed framework aims to improve detection accuracy, reduce false alarms, and provide reliable real-time alerts for enhanced safety and emergency response.
+Objectives
+Develop a deep learning-based framework for detecting fire and smoke in surveillance videos.
+Integrate spatial attention and temporal feature extraction to improve detection accuracy.
+Develop a temporal verification mechanism to reduce false-positive fire and smoke alarms.
+Evaluate model performance under different environmental conditions, including fog, rain, low illumination and complex backgrounds.
+Optimize the proposed framework for real-time video inference.
+Challenges:
+Early detection: Identify fire and smoke at an early stage rather than waiting for large visible flames.
+False alarm reduction: Distinguish actual smoke and fire from clouds, fog, dust, steam, sunlight and other visually similar objects.
+Temporal consistency: Verify detections across consecutive video frames rather than making decisions based on individual images.
+Dataset:
+Research Contribution
+Proposed Flow
+Input Surveillance Video
+CCTV / Drone / Industrial Camera
+Frame Extraction and Preprocessing
+Resizing, normalization, augmentation
+Spatial Feature Extraction
+YOLO / CNN / Vision Transformer
+Temporal Feature Learning
+3D-CNN / ConvLSTM / Temporal Transformer
+Temporal Verification and False Alarm Reduction
+Confidence, motion and consistency analysis
+Fire / Smoke Alert Generation
+Location, confidence, timestamp and alert
+Evaluation Metrics:
+Precision
+Recall
+F1-score
+mAP@50 and mAP@50:95
+False Positive Rate
+False Alarm Rate per hour
+Detection Latency
+FPS (Frames Per Second)
+GPU memory consumption
+An Uncertainty-Aware and Latency-Optimized Spatiotemporal Deep Learning Framework for Early Smoke Emergence Detection in Video Surveillance
+Problem Statement:
+Existing fire and smoke detection systems often struggle to identify early-stage smoke and generate false alarms due to visually similar environmental conditions such as fog, clouds, dust, and steam. Conventional deep learning approaches primarily focus on frame-level detection, limiting their ability to capture temporal smoke evolution and uncertainty. Therefore, an intelligent deep learning framework is required to enable early smoke detection, estimate prediction uncertainty, reduce false alarms, and improve detection reliability across diverse surveillance environments.
+Objectives
+1. To develop a deep learning-based detection model capable of identifying early-stage smoke and fire patterns from video surveillance data under varying environmental and illumination conditions.
+2. To design a spatiotemporal feature extraction mechanism that captures both visual characteristics and temporal evolution of smoke across consecutive video frames for early detection.
+3. To incorporate uncertainty estimation techniques into the detection framework to assess prediction confidence and distinguish actual smoke from visually similar phenomena such as fog, clouds, dust, and steam.
+4. To develop an adaptive false-alarm reduction mechanism using temporal consistency and uncertainty-aware decision-making to improve detection reliability in complex surveillance environments.
+5. To evaluate the proposed framework in terms of detection accuracy, early detection capability, false alarms per hour, computational latency, and cross-dataset generalization to assess its suitability for real-time fire and smoke surveillance.
+Challenges
+Contribution 1: Early Smoke Emergence Detection
+Instead of detecting only visible smoke, develop a model that identifies the initial formation of smoke.
+Proposed techniques:
+Temporal feature extraction.
+Motion consistency analysis.
+Optical flow.
+Temporal attention.
+Smoke opacity and spatial expansion analysis.
+Research question: Can the model identify smoke emergence earlier than conventional object detection models?
+Contribution 2: Uncertainty-Aware False Alarm Reduction
+A major problem in surveillance is that clouds, fog, dust, steam and sunlight can be misclassified as smoke.
+Develop a mechanism that estimates prediction uncertainty and uses temporal evidence to decide whether an alarm should be generated.
+Proposed techniques:
+Monte Carlo Dropout or other uncertainty estimation methods.
+Temperature scaling for confidence calibration.
+Hard-negative learning.
+Adaptive alarm thresholds.
+Temporal consistency verification.
+Research question: Can uncertainty-aware temporal verification reduce false alarms while maintaining high smoke detection recall?
+Contribution 3: Cross-Domain Generalization
+A model trained on one environment may perform poorly in another environment.
+For example:
+Training: Outdoor forest surveillance.
+Testing: Industrial factory surveillance.
+Training: Daylight conditions.
+Testing: Night-time conditions.
+Proposed techniques:
+Domain adaptation.
+Domain generalization.
+Self-supervised representation learning.
+Feature alignment.
+Robust data augmentation.
+Research question: Can the proposed model generalize to unseen environments without extensive retraining?
+Proposed architecture for the revised research
+Input Video Stream
+CCTV / Drone / Industrial Cameras
+Spatial Feature Extraction
+Pretrained CNN / Vision Transformer
+Temporal Feature Learning
+Temporal Transformer / ConvLSTM
+Smoke Emergence Analysis
+Motion, opacity, spatial growth and persistence
+Uncertainty Estimation and Adaptive Decision Module
+Confidence calibration and false-alarm suppression
+Early Warning Generation
+Smoke / Fire / Uncertain / No Event
+Performance metrics

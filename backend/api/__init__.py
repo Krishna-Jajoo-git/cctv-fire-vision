@@ -1,1 +1,5 @@
-"""FastAPI backend service package for cctv-fire-vision (see docs/BACKEND_DEV_PLAN.md)."""
+"""FastAPI backend service for cctv-fire-vision."""
+
+from backend.api.app import app, create_app
+
+__all__ = ["app", "create_app"]

@@ -12,9 +12,9 @@ from pathlib import Path
 import cv2
 from ultralytics import YOLO
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1]))  # allow "from src..."
-from src.decision.persistence_gate import PersistenceGate  # noqa: E402
-from src.decision.state import FrameEvidence  # noqa: E402
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))  # allow "from backend..."
+from backend.decision.persistence_gate import PersistenceGate  # noqa: E402
+from backend.decision.state import FrameEvidence  # noqa: E402
 
 
 def parse_args() -> argparse.Namespace:

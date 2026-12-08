@@ -5,6 +5,8 @@ services:
       dockerfile: Dockerfile
     image: cctv-fire-vision:phase1
     container_name: cctv-fire-vision
+    ports:
+      - "8000:8000"
     volumes:
       - ./shared:/app/shared:ro
       - ./data:/app/data
@@ -16,4 +18,4 @@ services:
             - driver: nvidia
               count: 1
               capabilities: [gpu]
-    command: ["python", "run_eval.py", "--config", "shared/configs/config.yaml", "--dry-run"]
+    command: ["uvicorn", "backend.api.app:app", "--host", "0.0.0.0", "--port", "8000"]

@@ -1,0 +1,793 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "cctv-fire-vision API",
+    "description": "FastAPI backend for spatiotemporal early fire and smoke detection (PyTorch 2.x + YOLO11s + ConvLSTM + N-of-M PersistenceGate).",
+    "version": "0.1.0"
+  },
+  "paths": {
+    "/health": {
+      "get": {
+        "tags": [
+          "system"
+        ],
+        "summary": "Health",
+        "description": "Return service health, CUDA availability, and active stream count.",
+        "operationId": "health_health_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HealthResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/infer/window": {
+      "post": {
+        "tags": [
+          "inference"
+        ],
+        "summary": "Infer Window",
+        "description": "Run window inference and PersistenceGate evaluation.",
+        "operationId": "infer_window_api_v1_infer_window_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/WindowInferenceRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WindowInferenceResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/alerts": {
+      "get": {
+        "tags": [
+          "alerts"
+        ],
+        "summary": "List Alerts",
+        "description": "List confirmed FIRE/SMOKE alert events.",
+        "operationId": "list_alerts_api_v1_alerts_get",
+        "parameters": [
+          {
+            "name": "stream_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Stream Id"
+            }
+          },
+          {
+            "name": "state",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "$ref": "#/components/schemas/AlertState"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "State"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/AlertEventSchema"
+                  },
+                  "title": "Response List Alerts Api V1 Alerts Get"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/metrics/summary": {
+      "get": {
+        "tags": [
+          "metrics"
+        ],
+        "summary": "Metrics Summary",
+        "description": "Return evaluation metrics, FAH 95% Poisson CI, and latency summary.",
+        "operationId": "metrics_summary_api_v1_metrics_summary_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MetricsSummaryResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/streams/{stream_id}/reset": {
+      "post": {
+        "tags": [
+          "streams"
+        ],
+        "summary": "Reset Stream",
+        "description": "Reset the PersistenceGate state for a given stream_id.",
+        "operationId": "reset_stream_api_v1_streams__stream_id__reset_post",
+        "parameters": [
+          {
+            "name": "stream_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Stream Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ResetStreamResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  "components": {
+    "schemas": {
+      "AlertEventSchema": {
+        "properties": {
+          "stream_id": {
+            "type": "string",
+            "title": "Stream Id"
+          },
+          "frame_index": {
+            "type": "integer",
+            "title": "Frame Index"
+          },
+          "timestamp_sec": {
+            "type": "number",
+            "title": "Timestamp Sec"
+          },
+          "state": {
+            "$ref": "#/components/schemas/AlertState"
+          },
+          "active_class": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Active Class"
+          },
+          "confidence": {
+            "type": "number",
+            "maximum": 1.0,
+            "minimum": 0.0,
+            "title": "Confidence"
+          },
+          "reason": {
+            "type": "string",
+            "title": "Reason"
+          }
+        },
+        "type": "object",
+        "required": [
+          "stream_id",
+          "frame_index",
+          "timestamp_sec",
+          "state",
+          "active_class",
+          "confidence",
+          "reason"
+        ],
+        "title": "AlertEventSchema",
+        "description": "Persisted confirmed alert event for timeline display."
+      },
+      "AlertState": {
+        "type": "string",
+        "enum": [
+          "smoke",
+          "fire",
+          "uncertain",
+          "no_event"
+        ],
+        "title": "AlertState",
+        "description": "4-value operational state enum (3 active in Phase 1, UNCERTAIN reserved)."
+      },
+      "DecisionSchema": {
+        "properties": {
+          "state": {
+            "$ref": "#/components/schemas/AlertState"
+          },
+          "alert_active": {
+            "type": "boolean",
+            "title": "Alert Active"
+          },
+          "active_class": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Active Class"
+          },
+          "confidence": {
+            "type": "number",
+            "maximum": 1.0,
+            "minimum": 0.0,
+            "title": "Confidence"
+          },
+          "window_hits": {
+            "type": "integer",
+            "minimum": 0.0,
+            "title": "Window Hits"
+          },
+          "window_size": {
+            "type": "integer",
+            "minimum": 1.0,
+            "title": "Window Size"
+          },
+          "cooldown_remaining": {
+            "type": "integer",
+            "minimum": 0.0,
+            "title": "Cooldown Remaining"
+          },
+          "reason": {
+            "type": "string",
+            "title": "Reason"
+          }
+        },
+        "type": "object",
+        "required": [
+          "state",
+          "alert_active",
+          "confidence",
+          "window_hits",
+          "window_size",
+          "cooldown_remaining",
+          "reason"
+        ],
+        "title": "DecisionSchema",
+        "description": "N-of-M PersistenceGate decision output."
+      },
+      "HTTPValidationError": {
+        "properties": {
+          "detail": {
+            "items": {
+              "$ref": "#/components/schemas/ValidationError"
+            },
+            "type": "array",
+            "title": "Detail"
+          }
+        },
+        "type": "object",
+        "title": "HTTPValidationError"
+      },
+      "HealthResponse": {
+        "properties": {
+          "status": {
+            "type": "string",
+            "const": "ok",
+            "title": "Status"
+          },
+          "cuda": {
+            "type": "boolean",
+            "title": "Cuda"
+          },
+          "mode": {
+            "type": "string",
+            "enum": [
+              "mock",
+              "live"
+            ],
+            "title": "Mode"
+          },
+          "active_streams": {
+            "type": "integer",
+            "minimum": 0.0,
+            "title": "Active Streams"
+          },
+          "version": {
+            "type": "string",
+            "title": "Version"
+          }
+        },
+        "type": "object",
+        "required": [
+          "status",
+          "cuda",
+          "mode",
+          "active_streams",
+          "version"
+        ],
+        "title": "HealthResponse",
+        "description": "Service health and GPU readiness status."
+      },
+      "MetricsSummaryResponse": {
+        "properties": {
+          "mode": {
+            "type": "string",
+            "enum": [
+              "mock",
+              "live"
+            ],
+            "title": "Mode"
+          },
+          "precision": {
+            "type": "number",
+            "maximum": 1.0,
+            "minimum": 0.0,
+            "title": "Precision"
+          },
+          "recall": {
+            "type": "number",
+            "maximum": 1.0,
+            "minimum": 0.0,
+            "title": "Recall"
+          },
+          "f1": {
+            "type": "number",
+            "maximum": 1.0,
+            "minimum": 0.0,
+            "title": "F1"
+          },
+          "ttd_sec": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ttd Sec"
+          },
+          "fah_per_hour": {
+            "type": "number",
+            "minimum": 0.0,
+            "title": "Fah Per Hour"
+          },
+          "fah_ci_95": {
+            "prefixItems": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "number"
+              }
+            ],
+            "type": "array",
+            "maxItems": 2,
+            "minItems": 2,
+            "title": "Fah Ci 95"
+          },
+          "inference_latency_ms": {
+            "type": "number",
+            "minimum": 0.0,
+            "title": "Inference Latency Ms"
+          }
+        },
+        "type": "object",
+        "required": [
+          "mode",
+          "precision",
+          "recall",
+          "f1",
+          "fah_per_hour",
+          "fah_ci_95",
+          "inference_latency_ms"
+        ],
+        "title": "MetricsSummaryResponse",
+        "description": "Evaluation and runtime latency summary."
+      },
+      "PhysicsSchema": {
+        "properties": {
+          "mean_vy": {
+            "type": "number",
+            "title": "Mean Vy"
+          },
+          "area_growth_rate": {
+            "type": "number",
+            "title": "Area Growth Rate"
+          },
+          "edge_gradient_degradation": {
+            "type": "number",
+            "title": "Edge Gradient Degradation"
+          },
+          "mean_magnitude": {
+            "type": "number",
+            "minimum": 0.0,
+            "title": "Mean Magnitude"
+          },
+          "is_consistent": {
+            "type": "boolean",
+            "title": "Is Consistent"
+          }
+        },
+        "type": "object",
+        "required": [
+          "mean_vy",
+          "area_growth_rate",
+          "edge_gradient_degradation",
+          "mean_magnitude",
+          "is_consistent"
+        ],
+        "title": "PhysicsSchema",
+        "description": "ROI-restricted Farneback optical-flow emergence kinematics."
+      },
+      "ResetStreamResponse": {
+        "properties": {
+          "stream_id": {
+            "type": "string",
+            "title": "Stream Id"
+          },
+          "status": {
+            "type": "string",
+            "const": "reset",
+            "title": "Status"
+          },
+          "state": {
+            "$ref": "#/components/schemas/AlertState"
+          }
+        },
+        "type": "object",
+        "required": [
+          "stream_id",
+          "status",
+          "state"
+        ],
+        "title": "ResetStreamResponse",
+        "description": "Confirmation of stream PersistenceGate reset."
+      },
+      "SpatialDetectionSchema": {
+        "properties": {
+          "class_id": {
+            "type": "integer",
+            "minimum": 0.0,
+            "title": "Class Id"
+          },
+          "class_name": {
+            "type": "string",
+            "enum": [
+              "fire",
+              "smoke"
+            ],
+            "title": "Class Name"
+          },
+          "confidence": {
+            "type": "number",
+            "maximum": 1.0,
+            "minimum": 0.0,
+            "title": "Confidence"
+          },
+          "bbox_xyxy": {
+            "prefixItems": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "number"
+              },
+              {
+                "type": "number"
+              },
+              {
+                "type": "number"
+              }
+            ],
+            "type": "array",
+            "maxItems": 4,
+            "minItems": 4,
+            "title": "Bbox Xyxy"
+          }
+        },
+        "type": "object",
+        "required": [
+          "class_id",
+          "class_name",
+          "confidence",
+          "bbox_xyxy"
+        ],
+        "title": "SpatialDetectionSchema",
+        "description": "Single-frame bounding-box detection produced by YOLO11s."
+      },
+      "TemporalScoresSchema": {
+        "properties": {
+          "no_event": {
+            "type": "number",
+            "maximum": 1.0,
+            "minimum": 0.0,
+            "title": "No Event"
+          },
+          "fire": {
+            "type": "number",
+            "maximum": 1.0,
+            "minimum": 0.0,
+            "title": "Fire"
+          },
+          "smoke": {
+            "type": "number",
+            "maximum": 1.0,
+            "minimum": 0.0,
+            "title": "Smoke"
+          },
+          "sigma": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Sigma",
+            "description": "Reserved for Phase 2 epistemic variance."
+          }
+        },
+        "type": "object",
+        "required": [
+          "no_event",
+          "fire",
+          "smoke"
+        ],
+        "title": "TemporalScoresSchema",
+        "description": "Clip-level class probabilities from TemporalConvLSTM."
+      },
+      "ValidationError": {
+        "properties": {
+          "loc": {
+            "items": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "integer"
+                }
+              ]
+            },
+            "type": "array",
+            "title": "Location"
+          },
+          "msg": {
+            "type": "string",
+            "title": "Message"
+          },
+          "type": {
+            "type": "string",
+            "title": "Error Type"
+          },
+          "input": {
+            "title": "Input"
+          },
+          "ctx": {
+            "type": "object",
+            "title": "Context"
+          }
+        },
+        "type": "object",
+        "required": [
+          "loc",
+          "msg",
+          "type"
+        ],
+        "title": "ValidationError"
+      },
+      "WindowInferenceRequest": {
+        "properties": {
+          "stream_id": {
+            "type": "string",
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "Stream Id"
+          },
+          "window_index": {
+            "type": "integer",
+            "minimum": 0.0,
+            "title": "Window Index",
+            "default": 0
+          },
+          "frame_index": {
+            "type": "integer",
+            "minimum": 0.0,
+            "title": "Frame Index",
+            "default": 0
+          },
+          "timestamp_sec": {
+            "type": "number",
+            "minimum": 0.0,
+            "title": "Timestamp Sec",
+            "default": 0.0
+          },
+          "fire_score": {
+            "anyOf": [
+              {
+                "type": "number",
+                "maximum": 1.0,
+                "minimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Fire Score"
+          },
+          "smoke_score": {
+            "anyOf": [
+              {
+                "type": "number",
+                "maximum": 1.0,
+                "minimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Smoke Score"
+          },
+          "physics_consistent": {
+            "type": "boolean",
+            "title": "Physics Consistent",
+            "default": true
+          },
+          "frames_b64": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Frames B64",
+            "description": "Optional base64-encoded RGB frames for live model inference."
+          }
+        },
+        "type": "object",
+        "required": [
+          "stream_id"
+        ],
+        "title": "WindowInferenceRequest",
+        "description": "Request payload for running inference or gate evaluation on a window."
+      },
+      "WindowInferenceResponse": {
+        "properties": {
+          "stream_id": {
+            "type": "string",
+            "title": "Stream Id"
+          },
+          "window_index": {
+            "type": "integer",
+            "title": "Window Index"
+          },
+          "frame_index": {
+            "type": "integer",
+            "title": "Frame Index"
+          },
+          "timestamp_sec": {
+            "type": "number",
+            "title": "Timestamp Sec"
+          },
+          "inference_latency_ms": {
+            "type": "number",
+            "minimum": 0.0,
+            "title": "Inference Latency Ms"
+          },
+          "spatial_detections": {
+            "items": {
+              "$ref": "#/components/schemas/SpatialDetectionSchema"
+            },
+            "type": "array",
+            "title": "Spatial Detections"
+          },
+          "temporal_scores": {
+            "$ref": "#/components/schemas/TemporalScoresSchema"
+          },
+          "physics": {
+            "$ref": "#/components/schemas/PhysicsSchema"
+          },
+          "decision": {
+            "$ref": "#/components/schemas/DecisionSchema"
+          }
+        },
+        "type": "object",
+        "required": [
+          "stream_id",
+          "window_index",
+          "frame_index",
+          "timestamp_sec",
+          "inference_latency_ms",
+          "spatial_detections",
+          "temporal_scores",
+          "physics",
+          "decision"
+        ],
+        "title": "WindowInferenceResponse",
+        "description": "Canonical per-window response shared between Backend and Frontend."
+      }
+    }
+  }
+}

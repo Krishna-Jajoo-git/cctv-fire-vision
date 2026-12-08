@@ -20,13 +20,14 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 COPY requirements.txt /app/requirements.txt
 RUN pip install --no-cache-dir -r /app/requirements.txt
 
-# Copy project source, configuration, and tests
-COPY configs/ /app/configs/
-COPY src/ /app/src/
+# Copy model, backend, shared config/contracts, tests, and entrypoints
+COPY shared/ /app/shared/
+COPY model/ /app/model/
+COPY backend/ /app/backend/
 COPY tests/ /app/tests/
 COPY run_eval.py /app/run_eval.py
 
 # Ensure data and output mount points exist
 RUN mkdir -p /app/data/raw /app/data/processed /app/data/feature_cache /app/data/manifests /app/outputs
 
-CMD ["python", "run_eval.py", "--config", "configs/config.yaml", "--dry-run"]
+CMD ["python", "run_eval.py", "--config", "shared/configs/config.yaml", "--dry-run"]

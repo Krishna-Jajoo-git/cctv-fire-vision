@@ -2,7 +2,7 @@
 
 import unittest
 
-from src.decision import AlertState, FrameEvidence, PersistenceGate, calibrate, gate
+from backend.decision import AlertState, FrameEvidence, PersistenceGate, calibrate, gate
 
 
 class TestPersistenceGate(unittest.TestCase):

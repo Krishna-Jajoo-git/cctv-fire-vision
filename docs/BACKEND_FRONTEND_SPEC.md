@@ -7,18 +7,18 @@
 
 ## 1. Model & Pipeline Result Shapes (ML Engine Contract)
 
-Every stage in `model/` and `backend/` produces a strictly typed output that feeds the next stage and serializes cleanly to JSON for the backend API.
+Every stage in `src/` produces a strictly typed output that feeds the next stage and serializes cleanly to JSON for the backend API.
 
 ### 1.1 Stage-by-Stage Tensor & Data Shapes
 
 | Stage | Module | Input Shape / Type | Output Shape / Type | Notes |
 | :--- | :--- | :--- | :--- | :--- |
-| **1. Frame Sampling** | `model/data/frame_extractor.py` | Video stream (`2–3 FPS`) | `ExtractedFrame` + RGB `(640, 640, 3)` | `sample_fps: 2.0`, `image_size: [640, 640]` |
-| **2. Sliding Window** | `model/data/sliding_window.py` | Ordered frame indices | `TemporalWindow` (`T = 8`, `stride = 2`) | Clip tensor `(B, 8, 3, 640, 640)` |
-| **3. Spatial Detector** | `model/detectors/spatial_detector.py` | Frame `(640, 640, 3)` | `List[SpatialDetection]` + `P3`/`P4` maps | `P3` stride-8 `(B, C, 80, 80)`, `P4` stride-16 `(B, C, 40, 40)` |
-| **4. Temporal Head** | `model/temporal/temporal_convlstm.py` | Cached features `(B, 8, 256, H, W)` | Logits `(B, 3)` → Probs `[p_no_event, p_fire, p_smoke]` | 2-layer ConvLSTM (`hidden_channels: 64`, `3×3`) |
-| **5. Emergence Physics** | `model/physics/optical_flow.py` | `(prev_frame, curr_frame, roi_box)` | `BuoyancyPriorResult` | Farnebäck flow: `mean_vy < 0`, `d(Area)/dt`, edge degradation |
-| **6. Persistence Gate** | `backend/decision/persistence_gate.py` | `FrameEvidence` | `GateDecision` | Deterministic `3-of-5` window check over 4-value `AlertState` |
+| **1. Frame Sampling** | `src/data/frame_extractor.py` | Video stream (`2–3 FPS`) | `ExtractedFrame` + RGB `(640, 640, 3)` | `sample_fps: 2.0`, `image_size: [640, 640]` |
+| **2. Sliding Window** | `src/data/sliding_window.py` | Ordered frame indices | `TemporalWindow` (`T = 8`, `stride = 2`) | Clip tensor `(B, 8, 3, 640, 640)` |
+| **3. Spatial Detector** | `src/models/spatial_detector.py` | Frame `(640, 640, 3)` | `List[SpatialDetection]` + `P3`/`P4` maps | `P3` stride-8 `(B, C, 80, 80)`, `P4` stride-16 `(B, C, 40, 40)` |
+| **4. Temporal Head** | `src/models/temporal_convlstm.py` | Cached features `(B, 8, 256, H, W)` | Logits `(B, 3)` → Probs `[p_no_event, p_fire, p_smoke]` | 2-layer ConvLSTM (`hidden_channels: 64`, `3×3`) |
+| **5. Emergence Physics** | `src/physics/optical_flow.py` | `(prev_frame, curr_frame, roi_box)` | `BuoyancyPriorResult` | Farnebäck flow: `mean_vy < 0`, `d(Area)/dt`, edge degradation |
+| **6. Persistence Gate** | `src/decision/persistence_gate.py` | `FrameEvidence` | `GateDecision` | Deterministic `3-of-5` window check over 4-value `AlertState` |
 
 ### 1.2 Canonical JSON Output Schema (Per-Window Inference Result)
 
@@ -71,12 +71,12 @@ This is the unified payload produced by the detection engine and consumed by bot
 
 ## 2. Backend Development Specification (Phase 2 Service Layer)
 
-The backend wraps the `model/` and `backend/decision/` detection engine as a **FastAPI** service inside the existing Docker container (`cctv-fire-vision:phase1`).
+The backend wraps the `src/` detection engine as a **FastAPI** service inside the existing Docker container (`cctv-fire-vision:phase1`).
 
 ### 2.1 Suggested Backend Layout
 
 ```text
-backend/
+src/
 └── api/
     ├── __init__.py
     ├── app.py           # FastAPI app, lifespan model loading (YOLO11s + ConvLSTM)
@@ -96,7 +96,7 @@ backend/
 | `POST /api/v1/streams/{stream_id}/reset` | Reset `PersistenceGate` state between videos | Calls `PersistenceGate.reset()` |
 
 ### 2.3 Backend Engineering Rules
-1. **Single Config Source:** Load thresholds (`fire_threshold`, `smoke_threshold`, `n_of_m_required`, `n_of_m_window`, `cooldown_frames`) exclusively from `shared/configs/config.yaml`.
+1. **Single Config Source:** Load thresholds (`fire_threshold`, `smoke_threshold`, `n_of_m_required`, `n_of_m_window`, `cooldown_frames`) exclusively from `configs/config.yaml`.
 2. **State Isolation:** Maintain one `PersistenceGate` instance per `stream_id` so multi-camera streams never share window history.
 3. **Latency Separation:** Always report `inference_latency_ms` (`< 80 ms/window` target) separately from `ttd_sec` (`3–6 s` video emergence-to-alert delay).
 

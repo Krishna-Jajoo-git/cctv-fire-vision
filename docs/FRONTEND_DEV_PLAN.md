@@ -8,13 +8,13 @@
 
 ## 1. Owned Directory
 
-Work strictly inside `frontend/` (React + Vite + TypeScript or Streamlit) to avoid merge conflicts with Backend (`backend/`) or Model Training (`model/`):
+Work strictly inside `frontend/` (React + Vite + TypeScript or Streamlit) to avoid merge conflicts with Backend (`src/api/`) or Model Training (`src/models/`):
 
 ```text
 frontend/
 ├── src/
 │   ├── types/
-│   │   └── api.d.ts            # Auto-generated from shared/contracts/openapi.json
+│   │   └── api.d.ts            # Auto-generated from docs/contracts/openapi.json
 │   ├── mocks/
 │   │   └── sampleEvents.ts     # Mock stream events for offline UI development
 │   ├── services/

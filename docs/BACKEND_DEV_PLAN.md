@@ -8,10 +8,10 @@
 
 ## 1. Owned Directories & Files
 
-Work strictly inside `src/api/` and `tests/test_api.py` to avoid merge conflicts with Frontend (`frontend/`) or Model Training (`src/models/`):
+Work strictly inside `backend/api/` and `tests/test_api.py` to avoid merge conflicts with Frontend (`frontend/`) or Model Training (`model/`):
 
 ```text
-src/
+backend/
 └── api/
     ├── __init__.py
     ├── schemas.py        # Pydantic v2 models for Section 1.2 JSON contract
@@ -34,8 +34,8 @@ Implement exact models matching [BACKEND_FRONTEND_SPEC.md](BACKEND_FRONTEND_SPEC
 - `DecisionSchema`: `state` (`"smoke" | "fire" | "uncertain" | "no_event"`), `alert_active`, `active_class`, `confidence`, `window_hits`, `window_size`, `cooldown_remaining`, `reason`
 - `WindowInferenceResponse`: `stream_id`, `window_index`, `frame_index`, `timestamp_sec`, `inference_latency_ms`, `spatial_detections`, `temporal_scores`, `physics`, `decision`
 
-### Step 2: Per-Stream Gate & Mock/Live Runner (`src/api/stream_manager.py`)
-- Maintain a `dict[str, PersistenceGate]` keyed by `stream_id`, initialized from `configs/config.yaml` (`fire_threshold: 0.55`, `smoke_threshold: 0.50`, `n_of_m_required: 3`, `n_of_m_window: 5`, `cooldown_frames: 6`).
+### Step 2: Per-Stream Gate & Mock/Live Runner (`backend/api/stream_manager.py`)
+- Maintain a `dict[str, PersistenceGate]` keyed by `stream_id`, initialized from `shared/configs/config.yaml` (`fire_threshold: 0.55`, `smoke_threshold: 0.50`, `n_of_m_required: 3`, `n_of_m_window: 5`, `cooldown_frames: 6`).
 - Support **`MOCK_MODE=true`** (default until Member 2 delivers checkpoints) so Frontend can test live WebSocket events and REST endpoints immediately using synthetic `FrameEvidence` fed through the real `PersistenceGate`.
 - When `outputs/weights/yolo11s_fire_smoke.pt` and `outputs/weights/convlstm_64ch.pt` exist, load them in `app.py` lifespan.
 
@@ -57,7 +57,7 @@ Implement exact models matching [BACKEND_FRONTEND_SPEC.md](BACKEND_FRONTEND_SPEC
 
 ```powershell
 # Local dev (inside .venv)
-uvicorn src.api.app:app --host 0.0.0.0 --port 8000 --reload
+uvicorn backend.api.app:app --host 0.0.0.0 --port 8000 --reload
 
 # Run tests
 pytest tests/test_api.py -v

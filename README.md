@@ -10,9 +10,15 @@ A video-only spatiotemporal early fire and smoke detection framework built on **
    - [frame_extractor.py](model/data/frame_extractor.py): Fixed-FPS (`2.0–3.0 FPS`) RGB frame extraction interface from CCTV streams.
    - [sliding_window.py](model/data/sliding_window.py): Overlapping **8-frame** temporal window generator (`window_size: 8`, `window_stride: 2`).
 2. **Spatial Backbone (`model/detectors/spatial_detector.py`)**
+1. **Data Ingestion (`model/data/`)**
+   - [frame_extractor.py](model/data/frame_extractor.py): Fixed-FPS (`2.0–3.0 FPS`) RGB frame extraction interface from CCTV streams.
+   - [sliding_window.py](model/data/sliding_window.py): Overlapping **8-frame** temporal window generator (`window_size: 8`, `window_stride: 2`).
+2. **Spatial Backbone (`model/detectors/spatial_detector.py`)**
    - Ultralytics **YOLO11s** (`yolo11s.pt`) fine-tuned for 2 classes (`fire`, `smoke`) with forward hooks at **`P3` (stride 8)** and **`P4`** to preserve small early-stage plumes.
 3. **Temporal Head (`model/temporal/temporal_convlstm.py`)**
+3. **Temporal Head (`model/temporal/temporal_convlstm.py`)**
    - 2-layer **ConvLSTM** (`hidden_channels: 64`, `kernel_size: 3`) operating over 8-frame spatial feature sequences.
+4. **Emergence Physics (`model/physics/optical_flow.py`)**
 4. **Emergence Physics (`model/physics/optical_flow.py`)**
    - ROI-restricted **Farnebäck** dense optical flow evaluating upward plume velocity ($\bar{v}_y < 0$), bounding-box expansion rate $d(\text{Area})/dt$, and regional edge-gradient degradation.
 5. **Decision & Backend API (`backend/`)**
@@ -30,10 +36,14 @@ A video-only spatiotemporal early fire and smoke detection framework built on **
 ```text
 cctv-fire-vision/
 ├── model/                       # [Model & Eval Track]
+├── model/                       # [Model & Eval Track]
 │   ├── data/                    # FrameExtractor & SlidingWindowDataset
 │   ├── detectors/               # SpatialDetector (YOLO11s + P3/P4 hooks)
 │   ├── temporal/                # TemporalConvLSTM (2-layer, 64 ch)
+│   ├── detectors/               # SpatialDetector (YOLO11s + P3/P4 hooks)
+│   ├── temporal/                # TemporalConvLSTM (2-layer, 64 ch)
 │   ├── physics/                 # OpticalFlowAnalyzer (Farnebäck kinematics)
+│   ├── eval/                    # Binary metrics, TTD, FAH & 95% Poisson CI
 │   ├── eval/                    # Binary metrics, TTD, FAH & 95% Poisson CI
 │   ├── deploy/                  # ONNX / TensorRT export stubs
 │   └── utils/                   # Structured logging & deterministic seeding
@@ -125,6 +135,11 @@ Phase 1 delivers the deterministic detection engine, evaluation harness, and ver
 
 | Contract | Location | Phase 1 Behavior | Phase 2 Target |
 | :--- | :--- | :--- | :--- |
+| `AlertState.UNCERTAIN` | [backend/decision/state.py](backend/decision/state.py) | Reserved enum value (never triggers alerts) | Epistemic variance ($\sigma^2$) routing |
+| `gate(..., sigma=None)` | [backend/decision/persistence_gate.py](backend/decision/persistence_gate.py) | Accepts `sigma` and ignores it | Adaptive uncertainty-aware gating |
+| `calibrate(logits, temperature=None)` | [backend/decision/persistence_gate.py](backend/decision/persistence_gate.py) | Identity pass-through | Post-hoc temperature scaling |
+| `compute_ece` / `plot_reliability_diagram` | [model/eval/metrics.py](model/eval/metrics.py) | No-op stubs | Calibration error & reliability plots |
+| `export_onnx(model, path)` | [model/deploy/export.py](model/deploy/export.py) | Raises `NotImplementedError` | ONNX FP16 / TensorRT deployment |
 | `AlertState.UNCERTAIN` | [backend/decision/state.py](backend/decision/state.py) | Reserved enum value (never triggers alerts) | Epistemic variance ($\sigma^2$) routing |
 | `gate(..., sigma=None)` | [backend/decision/persistence_gate.py](backend/decision/persistence_gate.py) | Accepts `sigma` and ignores it | Adaptive uncertainty-aware gating |
 | `calibrate(logits, temperature=None)` | [backend/decision/persistence_gate.py](backend/decision/persistence_gate.py) | Identity pass-through | Post-hoc temperature scaling |

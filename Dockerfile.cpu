@@ -1,0 +1,30 @@
+# CPU-only variant of the Dockerfile for local dev on machines without an NVIDIA GPU
+# (e.g. Apple Silicon). The CUDA image in Dockerfile is for the RTX target box.
+FROM python:3.11-slim
+
+ENV DEBIAN_FRONTEND=noninteractive \
+    PYTHONUNBUFFERED=1 \
+    PYTHONDONTWRITEBYTECODE=1 \
+    PIP_NO_CACHE_DIR=1 \
+    YOLO_CONFIG_DIR=/tmp/Ultralytics
+
+WORKDIR /app
+
+RUN apt-get update && apt-get install -y --no-install-recommends \
+    libgl1 \
+    libglib2.0-0 \
+    libgomp1 \
+    && rm -rf /var/lib/apt/lists/*
+
+COPY requirements.txt /app/requirements.txt
+RUN pip install --no-cache-dir -r /app/requirements.txt
+
+COPY shared/ /app/shared/
+COPY model/ /app/model/
+COPY backend/ /app/backend/
+COPY tests/ /app/tests/
+COPY run_eval.py /app/run_eval.py
+
+RUN mkdir -p /app/data/raw /app/data/processed /app/data/feature_cache /app/data/manifests /app/outputs
+
+CMD ["python", "run_eval.py", "--config", "shared/configs/config.yaml", "--dry-run"]

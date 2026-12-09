@@ -86,6 +86,7 @@ cctv-fire-vision/
 │   ├── FINAL_OUTPUT.md
 │   ├── PIPELINES.md
 │   ├── SYSTEM_DESIGN.md
+│   ├── MODEL_BASELINE_AND_FINETUNING.md
 │   ├── P1.docx / P1.txt
 │   └── Phase_1_Implementation_Plan_3_Member_Split (1).docx / .txt
 ├── tests/
@@ -178,6 +179,7 @@ cctv-fire-vision/
 | `requirements.txt` | Pinned Python dependencies (`torch`, `ultralytics`, `fastapi`, `uvicorn`, `pytest`, etc.). |
 | `.gitignore` / `.dockerignore` | Excludes `.venv/`, caches, weights, and large local data from Git and Docker build contexts. |
 | `docs/TECHNICAL_GUIDE.md` | This guide — complete tree, folder roles, and file-by-file reference. |
+| `docs/MODEL_BASELINE_AND_FINETUNING.md` | Timestamped YOLO11s baseline metrics, multi-camera location hierarchy, and application-specific fine-tuning/evaluation steps. |
 | `docs/RUN_GUIDE.md` | Step-by-step setup and run guide for Backend, Frontend, CLI tools, tests, and Docker. |
 | `docs/GLOBAL_PARALLEL_DEV_PLAN.md` | Parallel track ownership, OpenAPI sync workflow, and merge rules. |
 | `docs/BACKEND_FRONTEND_SPEC.md` | Canonical model output shapes, FastAPI endpoints, and UI spec. |

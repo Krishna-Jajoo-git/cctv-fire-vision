@@ -1,4 +1,4 @@
-# Virtual environments & caches
+﻿# Virtual environments & caches
 .venv/
 venv/
 env/
@@ -7,6 +7,11 @@ __pycache__/
 .pytest_cache/
 .git/
 .gitignore
+
+# Node / frontend
+frontend/**/node_modules/
+frontend/**/dist/
+frontend/**/.vite/
 
 # Large local data, weights, and outputs (mount at runtime instead)
 data/raw/*

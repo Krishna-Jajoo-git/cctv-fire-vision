@@ -2,7 +2,7 @@
 
 **Project:** `cctv-fire-vision`  
 **Shared Contract:** [BACKEND_FRONTEND_SPEC.md](BACKEND_FRONTEND_SPEC.md)  
-**Goal:** Build the FastAPI service wrapping the `src/` detection engine so the Frontend can connect immediately (via mock mode first, then live Member 2 weights).
+**Goal:** Build the FastAPI service wrapping the `model/` and `backend/decision/` detection engine so the Frontend can connect immediately (via mock mode first, then live Member 2 weights).
 
 ---
 
@@ -26,7 +26,7 @@ tests/
 
 ## 2. Parallel Execution Tasks (Unblocked Immediately)
 
-### Step 1: Define Pydantic Schemas (`src/api/schemas.py`)
+### Step 1: Define Pydantic Schemas (`backend/api/schemas.py`)
 Implement exact models matching [BACKEND_FRONTEND_SPEC.md](BACKEND_FRONTEND_SPEC.md#12-canonical-json-output-schema-per-window-inference-result):
 - `SpatialDetectionSchema`: `class_id`, `class_name` (`"fire" | "smoke"`), `confidence`, `bbox_xyxy` (`[x1, y1, x2, y2]`)
 - `TemporalScoresSchema`: `no_event`, `fire`, `smoke`, `sigma: Optional[float] = None`
@@ -39,7 +39,7 @@ Implement exact models matching [BACKEND_FRONTEND_SPEC.md](BACKEND_FRONTEND_SPEC
 - Support **`MOCK_MODE=true`** (default until Member 2 delivers checkpoints) so Frontend can test live WebSocket events and REST endpoints immediately using synthetic `FrameEvidence` fed through the real `PersistenceGate`.
 - When `outputs/weights/yolo11s_fire_smoke.pt` and `outputs/weights/convlstm_64ch.pt` exist, load them in `app.py` lifespan.
 
-### Step 3: Implement Endpoints (`src/api/routes.py` & `src/api/app.py`)
+### Step 3: Implement Endpoints (`backend/api/routes.py` & `backend/api/app.py`)
 - `GET /health` → `{ "status": "ok", "cuda": <bool>, "mode": "mock" | "live" }`
 - `POST /api/v1/infer/window` → Accepts `stream_id` + 8 frames (or base64/file), returns `WindowInferenceResponse`
 - `WS /api/v1/streams/{stream_id}/events` → Streams `WindowInferenceResponse` JSON every stride (`2` frames)

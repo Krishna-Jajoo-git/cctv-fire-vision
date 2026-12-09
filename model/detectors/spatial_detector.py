@@ -25,6 +25,7 @@ class SpatialDetector:
         iou_threshold: float = 0.45,
         device: str = "auto",
     ) -> None:
+        """Configure YOLO11s model path, NMS thresholds, and target compute device."""
         self.model_name = model_name
         self.weights_path = weights_path
         self.conf_threshold = conf_threshold

@@ -31,6 +31,7 @@ class OpticalFlowAnalyzer:
         min_area_growth_rate: float = 0.0,
         min_flow_magnitude: float = 0.5,
     ) -> None:
+        """Configure optical flow algorithm and upward-plume consistency thresholds."""
         self.method = method
         self.max_vy_upward = max_vy_upward
         self.min_area_growth_rate = min_area_growth_rate

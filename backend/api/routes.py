@@ -21,6 +21,7 @@ router = APIRouter()
 
 
 def _get_manager(request: Request) -> StreamManager:
+    """Retrieve the shared StreamManager instance stored on FastAPI app.state."""
     return request.app.state.stream_manager
 
 

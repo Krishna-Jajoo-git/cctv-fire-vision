@@ -152,12 +152,12 @@ Each script reads from a folder/config and writes to a folder. That way:
 - the B200 runs training, the Mac runs the rest.
 
 The repo already has the building blocks for this:
-- `src/data/frame_extractor.py`      -> step 1
-- `src/data/sliding_window.py`        -> step 2 of Pipeline B
-- `src/models/spatial_detector.py`    -> YOLO
-- `src/models/temporal_convlstm.py`   -> temporal head
-- `src/decision/persistence_gate.py`  -> 3-of-5 rule
-- `src/eval/metrics.py`               -> numbers
+- `model/data/frame_extractor.py`      -> step 1
+- `model/data/sliding_window.py`        -> step 2 of Pipeline B
+- `model/detectors/spatial_detector.py` -> YOLO
+- `model/temporal/temporal_convlstm.py` -> temporal head
+- `backend/decision/persistence_gate.py` -> 3-of-5 rule
+- `model/eval/metrics.py`               -> numbers
 
 ## Build order (what to do first)
 

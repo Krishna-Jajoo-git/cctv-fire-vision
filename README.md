@@ -51,18 +51,23 @@ cctv-fire-vision/
 │   ├── api/                     # FastAPI REST & WebSocket service
 │   └── decision/                # AlertState & PersistenceGate (3-of-5)
 ├── frontend/                    # [Frontend Track]
-│   └── src/                     # types/, mocks/, services/, components/
+│   └── my-app/                  # React + TypeScript + Vite dashboard UI
 ├── shared/                      # [Shared Single Source of Truth]
 │   ├── configs/config.yaml      # Centralized model, gate, physics, and eval config
 │   └── contracts/openapi.json   # Shared Backend <-> Frontend OpenAPI schema
+├── scripts/                     # Standalone CLI tools (detect_video.py)
 ├── data/                        # Raw, processed, cached P3/P4 features & manifests
-├── docs/                        # Proposals & implementation plans
+├── docs/                        # Plans, TECHNICAL_GUIDE.md & parallel dev guides
 ├── tests/                       # Unit & API tests
-├── Dockerfile
+├── AGENTS.md                    # AI agent coding & documentation rules
+├── Dockerfile                   # GPU (CUDA 12.4) container build
+├── Dockerfile.cpu               # CPU-only container build
 ├── docker-compose.yml
 ├── requirements.txt
 └── run_eval.py
 ```
+
+See [docs/TECHNICAL_GUIDE.md](docs/TECHNICAL_GUIDE.md) for the full folder-by-folder and file-by-file breakdown, and [AGENTS.md](AGENTS.md) for contributor/AI-agent rules.
 
 ---
 

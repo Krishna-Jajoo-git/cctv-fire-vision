@@ -24,6 +24,7 @@ from model.eval.metrics import compute_fah_poisson_ci, compute_false_alarm_rate_
 
 
 def _load_yaml_config(config_path: Path) -> Dict[str, Any]:
+    """Load YAML configuration into a dictionary, returning {} if missing."""
     if not config_path.exists():
         return {}
     with config_path.open("r", encoding="utf-8") as handle:
@@ -32,6 +33,7 @@ def _load_yaml_config(config_path: Path) -> Dict[str, Any]:
 
 
 def _cuda_available() -> bool:
+    """Return True if PyTorch is installed and a CUDA GPU is accessible."""
     try:
         import torch
 
@@ -54,6 +56,8 @@ class StreamManager:
         self.mode: Literal["mock", "live"] = self._resolve_mode()
 
     def _resolve_mode(self) -> Literal["mock", "live"]:
+        """Determine whether to run in 'mock' mode or 'live' checkpoint mode."""
+        # Explicit MOCK_MODE env var always takes precedence for testing/UI dev.
         env_mock = os.getenv("MOCK_MODE", "").strip().lower()
         if env_mock in ("1", "true", "yes"):
             return "mock"
@@ -65,7 +69,9 @@ class StreamManager:
         return "mock"
 
     def _get_or_create_gate(self, stream_id: str) -> PersistenceGate:
+        """Fetch an existing PersistenceGate for stream_id or initialize a new one."""
         if stream_id not in self.gates:
+            # Isolate temporal window history per camera stream so streams never mix.
             self.gates[stream_id] = PersistenceGate(
                 fire_threshold=float(self.gate_cfg.get("fire_threshold", 0.55)),
                 smoke_threshold=float(self.gate_cfg.get("smoke_threshold", 0.50)),
@@ -122,6 +128,7 @@ class StreamManager:
             is_consistent=req.physics_consistent,
         )
 
+        # Feed per-frame/window scores through the deterministic N-of-M PersistenceGate.
         decision = gate.update(
             FrameEvidence(
                 frame_index=req.frame_index,
@@ -132,6 +139,7 @@ class StreamManager:
             )
         )
 
+        # Persist confirmed FIRE/SMOKE alerts so GET /api/v1/alerts can serve the timeline.
         if decision.alert_active:
             self.alerts.append(
                 AlertEventSchema(

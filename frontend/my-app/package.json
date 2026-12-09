@@ -1,9 +1,8 @@
 {
-  "name": "cctv-fire-vision-frontend",
+  "name": "my-app",
   "private": true,
   "version": "0.0.0",
   "type": "module",
-  "description": "Monitoring console UI for the CCTV Fire & Smoke Vision Phase 1 project.",
   "scripts": {
     "dev": "vite",
     "build": "tsc -b && vite build",
@@ -11,10 +10,8 @@
     "preview": "vite preview"
   },
   "dependencies": {
-    "lucide-react": "^1.89.0",
     "react": "^19.3.1",
-    "react-dom": "^19.3.1",
-    "react-router-dom": "^7.18.7"
+    "react-dom": "^19.3.1"
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",

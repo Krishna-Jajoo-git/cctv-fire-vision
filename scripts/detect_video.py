@@ -1,31 +1,41 @@
-"""Minimal Pipeline B: run best.pt on a video/webcam with temporal confirmation.
+"""Minimal Pipeline B: best.pt on a video/webcam with smoke risk tiers.
 
 Usage (from repo root):
     python3 scripts/detect_video.py --source sample.mp4 --save-video outputs/demo.mp4
-    python3 scripts/detect_video.py --source 0 --show
+    python3 scripts/detect_video.py --source 0 --show --suppress-near-person
 """
 
 import argparse
+import json
 import sys
+from datetime import datetime, timezone
 from pathlib import Path
 
 import cv2
 from ultralytics import YOLO
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1]))  # allow "from backend..."
-from backend.decision.persistence_gate import PersistenceGate  # noqa: E402
-from backend.decision.state import FrameEvidence  # noqa: E402
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))  # allow imports from the project root
+from backend.decision.persistence_gate import PersistenceGate
+from backend.decision.smoke_risk import TIER_RANK, SmokeRiskTracker
+from backend.decision.state import AlertState, FrameEvidence
 
 
 def parse_args() -> argparse.Namespace:
-    """Parse CLI arguments for video source, YOLO weights, sampling rate, and output."""
     p = argparse.ArgumentParser()
     p.add_argument("--source", required=True, help="video path or 0 for webcam")
     p.add_argument("--model", default="models/best.pt")
+    p.add_argument("--camera-id", default="cam0")
     p.add_argument("--conf", type=float, default=0.35, help="detector confidence")
     p.add_argument("--sample-fps", type=float, default=3.0)
     p.add_argument("--img-size", type=int, default=640)
     p.add_argument("--device", default=None)
+    p.add_argument("--alert-tier", default="escalate",
+                   choices=["low", "investigate", "escalate", "fire"],
+                   help="minimum tier that raises an alarm")
+    p.add_argument("--json-out", default=None, help="append JSONL event records here")
+    p.add_argument("--suppress-near-person", action="store_true",
+                   help="flag smoke overlapping a person as suppressed (vape/cigarette)")
+    p.add_argument("--person-model", default="yolo11n.pt")
     p.add_argument("--show", action="store_true")
     p.add_argument("--save-video", default=None)
     p.add_argument("--out-dir", default="outputs/alerts")
@@ -33,26 +43,40 @@ def parse_args() -> argparse.Namespace:
     return p.parse_args()
 
 
+def _box(box) -> list:
+    return [float(v) for v in box.xyxy[0].tolist()]
+
+
+def _area(box: list) -> float:
+    return max(0.0, box[2] - box[0]) * max(0.0, box[3] - box[1])
+
+
+def _overlaps(a: list, b: list, pad: float = 0.2) -> bool:
+    w, h = b[2] - b[0], b[3] - b[1]
+    b = [b[0] - pad * w, b[1] - pad * h, b[2] + pad * w, b[3] + pad * h]
+    return not (a[2] < b[0] or a[0] > b[2] or a[3] < b[1] or a[1] > b[3])
+
+
 def main() -> None:
-    """Run YOLO inference + PersistenceGate confirmation over a video or webcam stream."""
     args = parse_args()
-    # Convert numeric string (e.g. "0") to webcam device index for OpenCV.
     source = int(args.source) if args.source.isdigit() else args.source
 
     model = YOLO(args.model)
+    person_model = YOLO(args.person_model) if args.suppress_near_person else None
     cap = cv2.VideoCapture(source)
     if not cap.isOpened():
         sys.exit(f"cannot open source: {args.source}")
 
-    # Subsample frames to match target sample_fps (e.g. 3 FPS from a 30 FPS stream).
     src_fps = cap.get(cv2.CAP_PROP_FPS) or 30.0
     step = max(1, round(src_fps / args.sample_fps))
     out_dir = Path(args.out_dir)
     out_dir.mkdir(parents=True, exist_ok=True)
+    alert_rank = TIER_RANK[args.alert_tier]
 
     writer = None
     gate = PersistenceGate()  # 3-of-5, fire 0.55 / smoke 0.50
-    was_active = False
+    tracker = SmokeRiskTracker()
+    reported_tier = None
     frame_idx = 0
 
     while True:
@@ -67,42 +91,83 @@ def main() -> None:
 
         ts = frame_idx / src_fps
         result = model.predict(
-            frame,
-            conf=args.conf,
-            imgsz=args.img_size,
-            device=args.device,
-            verbose=False,
+            frame, conf=args.conf, imgsz=args.img_size, device=args.device, verbose=False
         )[0]
 
-        # Aggregate highest per-class confidence across all YOLO detections in this frame.
         fire = smoke = 0.0
+        fire_box = smoke_box = None
         for box in result.boxes:
             name = result.names[int(box.cls)]
             conf = float(box.conf)
-            if name == "fire":
-                fire = max(fire, conf)
-            elif name == "smoke":
-                smoke = max(smoke, conf)
+            if name == "fire" and conf > fire:
+                fire, fire_box = conf, _box(box)
+            elif name == "smoke" and conf > smoke:
+                smoke, smoke_box = conf, _box(box)
+        smoke_area = _area(smoke_box) if smoke_box else 0.0
 
-        # Update N-of-M (3-of-5) temporal gate and overlay alert state on the frame.
+        near_person = False
+        if person_model is not None and smoke_box is not None:
+            persons = person_model.predict(
+                frame, conf=0.35, imgsz=args.img_size, device=args.device, verbose=False
+            )[0]
+            for pbox in persons.boxes:
+                if persons.names[int(pbox.cls)] == "person" and _overlaps(smoke_box, _box(pbox)):
+                    near_person = True
+                    break
+
         decision = gate.update(FrameEvidence(frame_idx, ts, fire, smoke))
+        risk = tracker.update(
+            ts,
+            smoke_area,
+            fire_active=decision.state == AlertState.FIRE,
+            near_person=near_person,
+        )
+
         annotated = result.plot()
+        label = (
+            f"{decision.state.value} {risk.tier} {risk.duration_s:.1f}s "
+            f"x{risk.area_ratio:.2f} hits={decision.window_hits}/5"
+        )
+        cv2.putText(annotated, label, (10, 30), cv2.FONT_HERSHEY_SIMPLEX, 0.8, (0, 0, 255), 2)
 
-        label = f"{decision.state.value} hits={decision.window_hits}/5"
-        if decision.alert_active:
-            label += f" {decision.active_class} {decision.confidence:.2f}"
-        cv2.putText(annotated, label, (10, 30), cv2.FONT_HERSHEY_SIMPLEX, 0.9, (0, 0, 255), 2)
-
-        # Save a snapshot image only on the rising edge when an alert first activates.
-        if decision.alert_active and not was_active:
-            name = f"{int(ts * 1000):08d}_{decision.active_class}.jpg"
-            cv2.imwrite(str(out_dir / name), annotated)
+        if not decision.alert_active:
+            reported_tier = None
+        elif (
+            risk.tier != reported_tier
+            and TIER_RANK[risk.tier] >= TIER_RANK["investigate"]
+        ):
+            reported_tier = risk.tier
+            alarm = TIER_RANK[risk.tier] >= alert_rank
+            name = f"{args.camera_id}_{int(ts * 1000):08d}_{risk.tier}.jpg"
+            snapshot = out_dir / name
+            cv2.imwrite(str(snapshot), annotated)
             print(
-                f"ALERT t={ts:7.2f}s class={decision.active_class} "
-                f"conf={decision.confidence:.2f} snapshot={out_dir / name}",
+                f"EVENT t={ts:7.2f}s tier={risk.tier} alarm={alarm} "
+                f"class={decision.active_class} conf={decision.confidence:.2f} "
+                f"dur={risk.duration_s:.1f}s x{risk.area_ratio:.2f} snapshot={snapshot}",
                 flush=True,
             )
-        was_active = decision.alert_active
+            if args.json_out:
+                bbox = fire_box if risk.tier == "fire" and fire_box else smoke_box
+                h, w = frame.shape[:2]
+                record = {
+                    "camera_id": args.camera_id,
+                    "detected_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+                    "video_ts": round(ts, 2),
+                    "tier": risk.tier,
+                    "alarm": alarm,
+                    "class": decision.active_class,
+                    "confidence": round(decision.confidence, 3),
+                    "bbox": [round(v, 1) for v in bbox] if bbox else None,
+                    "frame_width": w,
+                    "frame_height": h,
+                    "duration_s": round(risk.duration_s, 1),
+                    "area_ratio": round(risk.area_ratio, 2),
+                    "reason": risk.reason,
+                    "snapshot": str(snapshot),
+                }
+                with open(args.json_out, "a", encoding="utf-8") as f:
+                    f.write(json.dumps(record) + "\n")
 
         if args.save_video:
             if writer is None:

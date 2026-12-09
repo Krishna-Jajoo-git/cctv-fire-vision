@@ -22,3 +22,9 @@ uvicorn[standard]>=0.32.0
 
 # Testing
 pytest>=8.0.0
+
+# Database & Authentication
+SQLAlchemy>=2.0.0
+psycopg[binary]>=3.2.0
+python-dotenv>=1.0.1
+firebase-admin>=6.5.0

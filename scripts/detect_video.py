@@ -6,10 +6,14 @@ Usage (from repo root):
 """
 
 import argparse
+import os
 import sys
+import threading
+import urllib.request
 from pathlib import Path
 
 import cv2
+import yaml
 from ultralytics import YOLO
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))  # allow "from backend..."
@@ -29,13 +33,58 @@ def parse_args() -> argparse.Namespace:
     p.add_argument("--show", action="store_true")
     p.add_argument("--save-video", default=None)
     p.add_argument("--out-dir", default="outputs/alerts")
+    p.add_argument("--config", default="shared/configs/config.yaml")
+    p.add_argument("--alarm-duration", type=int, default=None, help="Override alarm duration in seconds")
+    p.add_argument("--webhook-url", default=None, help="Optional ntfy/webhook URL for mobile alerts")
     p.add_argument("--max-frames", type=int, default=0)
     return p.parse_args()
+
+
+def _resolve_alarm_settings(args: argparse.Namespace) -> tuple[int, str | None]:
+    """Load alarm duration (default 120s, prototype 5s) and webhook URL from config/CLI."""
+    cfg: dict = {}
+    cfg_path = Path(args.config)
+    if cfg_path.exists():
+        with cfg_path.open("r", encoding="utf-8") as handle:
+            loaded = yaml.safe_load(handle)
+            if isinstance(loaded, dict):
+                cfg = loaded.get("alarm", {})
+
+    if args.alarm_duration is not None:
+        duration_sec = args.alarm_duration
+    elif cfg.get("use_prototype_duration", False):
+        duration_sec = int(cfg.get("prototype_duration_sec", 5))
+    else:
+        duration_sec = int(cfg.get("default_duration_sec", 120))
+
+    webhook = args.webhook_url or os.getenv("ALERT_WEBHOOK_URL", "").strip() or cfg.get("webhook_url")
+    return duration_sec, webhook
+
+
+def _send_webhook_alert(webhook_url: str | None, message: str) -> None:
+    """Dispatch a non-blocking HTTP POST alert to a mobile webhook (e.g. ntfy.sh)."""
+    if not webhook_url:
+        return
+
+    def _post() -> None:
+        try:
+            req = urllib.request.Request(
+                webhook_url,
+                data=message.encode("utf-8"),
+                headers={"Title": "CCTV Fire/Smoke Alert", "Priority": "urgent"},
+                method="POST",
+            )
+            urllib.request.urlopen(req, timeout=3)
+        except Exception:
+            pass
+
+    threading.Thread(target=_post, daemon=True).start()
 
 
 def main() -> None:
     """Run YOLO inference + PersistenceGate confirmation over a video or webcam stream."""
     args = parse_args()
+    alarm_duration_sec, webhook_url = _resolve_alarm_settings(args)
     # Convert numeric string (e.g. "0") to webcam device index for OpenCV.
     source = int(args.source) if args.source.isdigit() else args.source
 
@@ -97,11 +146,13 @@ def main() -> None:
         if decision.alert_active and not was_active:
             name = f"{int(ts * 1000):08d}_{decision.active_class}.jpg"
             cv2.imwrite(str(out_dir / name), annotated)
-            print(
+            msg = (
                 f"ALERT t={ts:7.2f}s class={decision.active_class} "
-                f"conf={decision.confidence:.2f} snapshot={out_dir / name}",
-                flush=True,
+                f"conf={decision.confidence:.2f} alarm_duration={alarm_duration_sec}s "
+                f"snapshot={out_dir / name}"
             )
+            print(msg, flush=True)
+            _send_webhook_alert(webhook_url, msg)
         was_active = decision.alert_active
 
         if args.save_video:

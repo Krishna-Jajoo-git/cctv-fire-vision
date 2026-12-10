@@ -75,12 +75,14 @@ class PersistenceGate:
         return sum(1 for item in self._history if item is not None)
 
     def _is_active_alert(self) -> bool:
+        """Return True if the gate is currently in an active FIRE or SMOKE alert."""
         return self.state in (AlertState.FIRE, AlertState.SMOKE)
 
     def _evaluate_frame_hit(
         self, evidence: FrameEvidence
     ) -> tuple[bool, Optional[str], float, str]:
-        # Phase 1 ignores evidence.sigma (reserved for Phase 2 uncertainty gating)
+        """Validate scores and decide whether the current step counts as a hit."""
+        # Phase 1 ignores evidence.sigma (reserved for Phase 2 uncertainty gating).
         if not (0.0 <= evidence.fire_score <= 1.0) or not (
             0.0 <= evidence.smoke_score <= 1.0
         ):
@@ -94,6 +96,7 @@ class PersistenceGate:
                 "physics_disagreement",
             )
 
+        # Apply hysteresis offset when already alerting to prevent rapid on/off chatter.
         offset = self.hysteresis_delta if self._is_active_alert() else 0.0
         fire_thr = max(0.0, self.fire_threshold - offset)
         smoke_thr = max(0.0, self.smoke_threshold - offset)

@@ -53,7 +53,7 @@ Each parallel track owns distinct directories. Do not edit files outside your tr
          ┌───────────┴───────────┐
          ▼                       ▼
   Backend (pytest)       Frontend (openapi-typescript)
-  Validates responses    Generates frontend/src/types/api.d.ts
+  Validates responses    Generates frontend/my-app/src/types/api.d.ts
 ```
 
 ### How Parallel Work Stays Unblocked
@@ -65,7 +65,7 @@ Each parallel track owns distinct directories. Do not edit files outside your tr
    Frontend never hand-writes API DTOs. Any schema change fails `tsc --noEmit` immediately.
 3. **Mock-First Integration:**
    - **Backend** runs with `MOCK_MODE=true` feeding synthetic `FrameEvidence` through the real `PersistenceGate` so Frontend can connect over `http://localhost:8000` immediately.
-   - **Frontend** runs with `sampleEvents.ts` offline until Backend is live, routing all API calls through a single adapter (`frontend/src/services/apiClient.ts`).
+   - **Frontend** runs with `sampleEvents.ts` offline until Backend is live, routing all API calls through a single adapter (`frontend/my-app/src/services/apiClient.ts`).
 4. **Seamless Model Drop-In:**
    - When **Model Training** completes, weights are placed at `outputs/weights/yolo11s_fire_smoke.pt` and `outputs/weights/convlstm_64ch.pt`.
    - Switching `MOCK_MODE=false` on the Backend activates live inference with **zero changes** to the Frontend or API contract.

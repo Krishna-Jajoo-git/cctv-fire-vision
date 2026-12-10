@@ -23,6 +23,7 @@ class FrameExtractor:
         sample_fps: float = 2.0,
         image_size: Tuple[int, int] = (640, 640),
     ) -> None:
+        """Initialize extractor with target sampling rate and output (H, W) size."""
         if sample_fps <= 0:
             raise ValueError("sample_fps must be positive.")
         self.sample_fps = sample_fps

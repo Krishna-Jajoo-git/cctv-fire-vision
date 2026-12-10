@@ -22,6 +22,7 @@ from backend.decision.state import FrameEvidence  # noqa: E402
 
 
 def parse_args() -> argparse.Namespace:
+    """Parse CLI arguments for video source, YOLO weights, sampling rate, and output."""
     p = argparse.ArgumentParser()
     p.add_argument("--source", required=True, help="video path or 0 for webcam")
     p.add_argument("--model", default="models/best.pt")
@@ -81,6 +82,7 @@ def _send_webhook_alert(webhook_url: str | None, message: str) -> None:
 
 
 def main() -> None:
+    """Run YOLO inference + PersistenceGate confirmation over a video or webcam stream."""
     args = parse_args()
     alarm_duration_sec, webhook_url = _resolve_alarm_settings(args)
     # Convert numeric string (e.g. "0") to webcam device index for OpenCV.
@@ -91,6 +93,7 @@ def main() -> None:
     if not cap.isOpened():
         sys.exit(f"cannot open source: {args.source}")
 
+    # Subsample frames to match target sample_fps (e.g. 3 FPS from a 30 FPS stream).
     src_fps = cap.get(cv2.CAP_PROP_FPS) or 30.0
     step = max(1, round(src_fps / args.sample_fps))
     out_dir = Path(args.out_dir)
@@ -120,6 +123,7 @@ def main() -> None:
             verbose=False,
         )[0]
 
+        # Aggregate highest per-class confidence across all YOLO detections in this frame.
         fire = smoke = 0.0
         for box in result.boxes:
             name = result.names[int(box.cls)]
@@ -129,6 +133,7 @@ def main() -> None:
             elif name == "smoke":
                 smoke = max(smoke, conf)
 
+        # Update N-of-M (3-of-5) temporal gate and overlay alert state on the frame.
         decision = gate.update(FrameEvidence(frame_idx, ts, fire, smoke))
         annotated = result.plot()
 
@@ -137,6 +142,7 @@ def main() -> None:
             label += f" {decision.active_class} {decision.confidence:.2f}"
         cv2.putText(annotated, label, (10, 30), cv2.FONT_HERSHEY_SIMPLEX, 0.9, (0, 0, 255), 2)
 
+        # Save a snapshot image only on the rising edge when an alert first activates.
         if decision.alert_active and not was_active:
             name = f"{int(ts * 1000):08d}_{decision.active_class}.jpg"
             cv2.imwrite(str(out_dir / name), annotated)

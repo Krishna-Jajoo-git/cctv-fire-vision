@@ -64,6 +64,8 @@ cctv-fire-vision/
 └── run_eval.py
 ```
 
+See [docs/TECHNICAL_GUIDE.md](docs/TECHNICAL_GUIDE.md) for the full folder-by-folder and file-by-file breakdown, and [AGENTS.md](AGENTS.md) for contributor/AI-agent rules.
+
 ---
 
 ## Setup & Quick Start (Windows PowerShell)

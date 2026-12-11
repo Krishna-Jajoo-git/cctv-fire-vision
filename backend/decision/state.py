@@ -47,3 +47,4 @@ class GateDecision:
     window_hits: int
     cooldown_remaining: int
     reason: str
+    notify: bool = False  # True when this step should send a new notification

@@ -114,7 +114,8 @@ Make sure **Docker Desktop** is running first.
 # Build image
 docker build --pull=false -t cctv-fire-vision:phase1 .
 
-# Start backend service with GPU + mounted ./shared, ./data, ./outputs
+# Start backend service with GPU + mounted ./shared, ./models, ./data, ./outputs
+# Put your trained weights at models/best.pt first, or the API runs in mock mode.
 docker compose up
 
 # Run tests inside container
@@ -125,6 +126,9 @@ docker run --rm cctv-fire-vision:phase1 pytest -v
 ```powershell
 docker build -f Dockerfile.cpu -t cctv-fire-vision:cpu .
 docker run --rm cctv-fire-vision:cpu pytest -v
+
+# Run the API with your trained weights
+docker run --rm -p 8000:8000 -v ${PWD}/models:/app/models:ro cctv-fire-vision:cpu uvicorn backend.api.app:app --host 0.0.0.0 --port 8000
 ```
 
 ---

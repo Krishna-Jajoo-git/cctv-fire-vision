@@ -17,8 +17,6 @@ from backend.api.schemas import (
     DecisionSchema,
     GateConfigSchema,
     MetricsSummaryResponse,
-    PhysicsSchema,
-    SpatialDetectionSchema,
     StreamInfoSchema,
     TemporalScoresSchema,
     UpdateGateConfigRequest,
@@ -27,7 +25,6 @@ from backend.api.schemas import (
 )
 from backend.decision.persistence_gate import PersistenceGate
 from backend.decision.state import AlertState, FrameEvidence
-from model.eval.metrics import compute_fah_poisson_ci, compute_false_alarm_rate_per_hour
 
 logger = logging.getLogger(__name__)
 
@@ -303,47 +300,25 @@ class StreamManager:
         return gate.state
 
     def infer_window(self, req: WindowInferenceRequest) -> WindowInferenceResponse:
-        """Process a temporal window through detection + PersistenceGate.
+        """Feed caller-supplied scores through the PersistenceGate (testing only).
 
-        Takes the window request and returns the detections and gate decision.
-        An alert is recorded only when the stream goes from quiet to alerting.
+        No model runs here and ``frames_b64`` is ignored, so the response has no
+        boxes or motion values. Live detection happens in ``CameraWorker``.
+
+        Args:
+            req: Window indices and the fire/smoke scores to evaluate.
+
+        Returns:
+            The echoed scores and the gate decision.
         """
         t0 = time.perf_counter()
         gate = self._get_or_create_gate(req.stream_id)
 
-        fire_score = req.fire_score if req.fire_score is not None else 0.05
-        smoke_score = req.smoke_score if req.smoke_score is not None else 0.05
+        # A score that was not supplied is zero, not an invented background value.
+        fire_score = req.fire_score if req.fire_score is not None else 0.0
+        smoke_score = req.smoke_score if req.smoke_score is not None else 0.0
         no_event_score = max(0.0, 1.0 - max(fire_score, smoke_score))
 
-        detections: List[SpatialDetectionSchema] = []
-        if fire_score >= float(self.gate_cfg.get("fire_threshold", 0.55)):
-            detections.append(
-                SpatialDetectionSchema(
-                    class_id=1,
-                    class_name="fire",
-                    confidence=round(fire_score, 4),
-                    bbox_xyxy=(180.0, 160.0, 290.0, 280.0),
-                )
-            )
-        if smoke_score >= float(self.gate_cfg.get("smoke_threshold", 0.50)):
-            detections.append(
-                SpatialDetectionSchema(
-                    class_id=0,
-                    class_name="smoke",
-                    confidence=round(smoke_score, 4),
-                    bbox_xyxy=(210.5, 145.0, 312.0, 268.4),
-                )
-            )
-
-        physics = PhysicsSchema(
-            mean_vy=-1.25 if req.physics_consistent else 0.15,
-            area_growth_rate=0.08 if req.physics_consistent else 0.0,
-            edge_gradient_degradation=0.18 if req.physics_consistent else 0.02,
-            mean_magnitude=1.45 if req.physics_consistent else 0.12,
-            is_consistent=req.physics_consistent,
-        )
-
-        was_active = gate.state in (AlertState.FIRE, AlertState.SMOKE)
         decision = gate.update(
             FrameEvidence(
                 frame_index=req.frame_index,
@@ -354,7 +329,7 @@ class StreamManager:
             )
         )
 
-        if decision.alert_active and not was_active:
+        if decision.notify:
             alert_event = AlertEventSchema(
                 stream_id=req.stream_id,
                 frame_index=decision.frame_index,
@@ -374,14 +349,14 @@ class StreamManager:
             frame_index=req.frame_index,
             timestamp_sec=req.timestamp_sec,
             inference_latency_ms=latency_ms,
-            spatial_detections=detections,
+            spatial_detections=[],
             temporal_scores=TemporalScoresSchema(
                 no_event=round(no_event_score, 4),
                 fire=round(fire_score, 4),
                 smoke=round(smoke_score, 4),
                 sigma=None,
             ),
-            physics=physics,
+            physics=None,
             decision=DecisionSchema(
                 state=decision.state,
                 alert_active=decision.alert_active,
@@ -408,24 +383,17 @@ class StreamManager:
             results = [a for a in results if a.state == state]
         return results
 
-    def get_metrics_summary(self) -> MetricsSummaryResponse:
-        """Load eval_summary.json if available, or return baseline mock summary."""
+    def get_metrics_summary(self) -> Optional[MetricsSummaryResponse]:
+        """Return the saved evaluation results, if an evaluation has been run.
+
+        Returns:
+            Metrics read from ``<output_dir>/eval_summary.json``, or None when
+            that file does not exist (nothing has been measured).
+        """
         output_dir = Path(self.paths_cfg.get("output_dir", "outputs"))
         summary_path = output_dir / "eval_summary.json"
-        if summary_path.exists():
-            with summary_path.open("r", encoding="utf-8") as handle:
-                raw = json.load(handle)
-            return MetricsSummaryResponse(mode=self.mode, **raw)
-
-        fah = compute_false_alarm_rate_per_hour(0, 36000.0)
-        ci_low, ci_high = compute_fah_poisson_ci(0, 36000.0)
-        return MetricsSummaryResponse(
-            mode=self.mode,
-            precision=0.0,
-            recall=0.0,
-            f1=0.0,
-            ttd_sec=None,
-            fah_per_hour=round(fah, 4),
-            fah_ci_95=(round(ci_low, 4), round(ci_high, 4)),
-            inference_latency_ms=0.0,
-        )
+        if not summary_path.exists():
+            return None
+        with summary_path.open("r", encoding="utf-8") as handle:
+            raw = json.load(handle)
+        return MetricsSummaryResponse(mode=self.mode, **raw)

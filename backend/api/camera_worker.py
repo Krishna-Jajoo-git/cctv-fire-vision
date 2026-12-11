@@ -91,7 +91,6 @@ class CameraWorker:
         self._thread: Optional[threading.Thread] = None
         self._latest_jpeg: Optional[bytes] = None
         self._running: bool = False
-        self._was_active: bool = False
         self._last_boxes: List[Tuple[Tuple[int, int, int, int], str, Tuple[int, int, int]]] = []
         self._last_label: str = f"{stream_id} | NO_EVENT hits=0/{gate.n_of_m_window}"
         self._last_color: Tuple[int, int, int] = (0, 200, 0)
@@ -164,7 +163,6 @@ class CameraWorker:
         self.gate.reset()
         eff_fire, eff_smoke = self.gate.effective_thresholds()
         with self._lock:
-            self._was_active = False
             self._last_boxes = []
             self._last_label = f"{self.stream_id} | NO_EVENT hits=0/{self.gate.n_of_m_window}"
             self._last_color = (0, 200, 0)
@@ -326,7 +324,7 @@ class CameraWorker:
         self._last_color = status_color
 
         event_time = self.info.last_event
-        if decision.alert_active and not self._was_active:
+        if decision.notify:
             event_time = datetime.now().strftime("%H:%M:%S")
             if self.on_alert is not None:
                 self.on_alert(
@@ -341,7 +339,6 @@ class CameraWorker:
                         reason=decision.reason,
                     )
                 )
-        self._was_active = decision.alert_active
 
         eff_fire, eff_smoke = self.gate.effective_thresholds()
         with self._lock:

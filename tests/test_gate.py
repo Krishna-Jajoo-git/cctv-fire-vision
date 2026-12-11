@@ -174,6 +174,17 @@ class TestPersistenceGate(unittest.TestCase):
         self.assertEqual(decision.state, AlertState.FIRE)
         self.assertAlmostEqual(decision.confidence, 0.70)
 
+    def test_notifies_on_start_and_again_when_smoke_becomes_fire(self) -> None:
+        """One message for smoke, one for the escalation, none for repeats."""
+        pg = PersistenceGate()
+        scores = [(0.0, 0.9)] * 4 + [(0.9, 0.9)] * 5 + [(0.0, 0.9)] * 5 + [(0.9, 0.0)] * 3
+        sent = []
+        for i, (fire, smoke) in enumerate(scores):
+            decision = pg.update(FrameEvidence(i, i * 0.5, fire, smoke))
+            if decision.notify:
+                sent.append(decision.active_class)
+        self.assertEqual(sent, ["smoke", "fire"])
+
     def test_from_config_ignores_unused_keys(self) -> None:
         """Config values reach the gate; reserved Phase 2 keys are skipped."""
         pg = PersistenceGate.from_config({"cooldown_frames": 4, "temperature": None})

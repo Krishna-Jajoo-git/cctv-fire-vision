@@ -94,6 +94,7 @@ class PersistenceGate:
         self._ambient_smoke: Deque[float] = deque(maxlen=30)
         self.cooldown_remaining: int = 0
         self.active_class: Optional[str] = None
+        self._notified_class: Optional[str] = None  # last class announced this alert
 
     @classmethod
     def from_config(cls, gate_cfg: Mapping[str, Any]) -> "PersistenceGate":
@@ -117,6 +118,7 @@ class PersistenceGate:
         self._ambient_smoke.clear()
         self.cooldown_remaining = 0
         self.active_class = None
+        self._notified_class = None
 
     def effective_thresholds(self) -> tuple[float, float]:
         """Compute active (fire_threshold, smoke_threshold), adapting to ambient noise if enabled."""
@@ -284,7 +286,19 @@ class PersistenceGate:
                 self.state = AlertState.NO_EVENT
                 self.active_class = None
 
+        # Notify when an alert starts, and once more if smoke escalates to fire.
+        notify = False
+        if self._is_active_alert():
+            notify = self._notified_class is None or (
+                self.active_class == "fire" and self._notified_class != "fire"
+            )
+            if notify:
+                self._notified_class = self.active_class
+        else:
+            self._notified_class = None
+
         return GateDecision(
+            notify=notify,
             frame_index=evidence.frame_index,
             state=self.state,
             alert_active=self._is_active_alert(),

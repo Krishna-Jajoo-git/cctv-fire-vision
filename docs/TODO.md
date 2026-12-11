@@ -41,11 +41,11 @@ Do these first, because later results depend on them.
 - [ ] Shorten how long an alert stays on after detections stop, and set it in seconds (shortened from 6 to 4 hold frames; still set in frames)
 - [x] Treat alerts before smoke onset as false alarms in the time-to-detection calculation
 - [x] Use one set of thresholds and frame rate, read from `config.yaml`, in both the API and the command-line script
-- [ ] Stop the metrics endpoint reporting 0 false alarms over 10 hours when nothing has been measured
-- [ ] Remove the made-up boxes and motion values from the inference endpoint, or limit it to testing
+- [x] Stop the metrics endpoint reporting 0 false alarms over 10 hours when nothing has been measured
+- [x] Remove the made-up boxes and motion values from the inference endpoint, or limit it to testing
 - [ ] Add a login or key to the API, including the settings endpoint, and hide camera passwords in stream listings
-- [ ] Record one alert per event in the inference endpoint, not one per window
-- [ ] Copy or mount the model in Docker
+- [x] Record one alert per event in the inference endpoint, not one per window
+- [x] Copy or mount the model in Docker (mounted in `docker-compose.yml`; container not yet built or run)
 - [ ] Share `best.pt` with the team (git ignores it) and record how it was trained
 
 ## Missing features

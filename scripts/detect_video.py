@@ -117,7 +117,6 @@ def main() -> None:
 
     writer = None
     gate = PersistenceGate.from_config(cfg.get("decision_gate", {}))
-    was_active = False
     frame_idx = 0
 
     while True:
@@ -166,8 +165,8 @@ def main() -> None:
             label += f" {decision.active_class} {decision.confidence:.2f}"
         cv2.putText(annotated, label, (10, 30), cv2.FONT_HERSHEY_SIMPLEX, 0.9, (0, 0, 255), 2)
 
-        # Save a snapshot image only on the rising edge when an alert first activates.
-        if decision.alert_active and not was_active:
+        # Save a snapshot when an alert starts, and again if smoke turns into fire.
+        if decision.notify:
             name = f"{int(ts * 1000):08d}_{decision.active_class}.jpg"
             cv2.imwrite(str(out_dir / name), annotated)
             msg = (
@@ -177,7 +176,6 @@ def main() -> None:
             )
             print(msg, flush=True)
             _send_webhook_alert(webhook_url, msg)
-        was_active = decision.alert_active
 
         if args.save_video:
             if writer is None:

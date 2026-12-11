@@ -77,6 +77,7 @@ cctv-fire-vision/
 │   └── manifests/.gitkeep
 ├── docs/
 │   ├── TECHNICAL_GUIDE.md
+│   ├── TODO.md
 │   ├── GLOBAL_PARALLEL_DEV_PLAN.md
 │   ├── BACKEND_FRONTEND_SPEC.md
 │   ├── BACKEND_DEV_PLAN.md
@@ -180,6 +181,7 @@ cctv-fire-vision/
 | `requirements.txt` | Pinned Python dependencies (`torch`, `ultralytics`, `fastapi`, `uvicorn`, `pytest`, etc.). |
 | `.gitignore` / `.dockerignore` | Excludes `.venv/`, caches, weights, and large local data from Git and Docker build contexts. |
 | `docs/TECHNICAL_GUIDE.md` | This guide — complete tree, folder roles, and file-by-file reference. |
+| `docs/TODO.md` | Project to-do list (excluding UI): verified status of existing code, fixes, missing features, robustness, data, and evaluation tasks. |
 | `RUN_GUIDE.md` | Step-by-step setup and run guide (root) for Backend, Frontend, CLI/Camera tools, tests, and Docker. |
 | `docs/GLOBAL_PARALLEL_DEV_PLAN.md` | Parallel track ownership, OpenAPI sync workflow, and merge rules. |
 | `docs/BACKEND_FRONTEND_SPEC.md` | Canonical model output shapes, FastAPI endpoints, and UI spec. |

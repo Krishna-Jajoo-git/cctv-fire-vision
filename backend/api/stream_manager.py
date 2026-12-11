@@ -198,6 +198,7 @@ class StreamManager:
                 alarm_duration_sec=self.alarm_duration_sec,
                 model_lock=self._model_lock,
                 on_alert=self._record_alert,
+                image_size=int(self.data_cfg.get("image_size", [640, 640])[0]),
             )
             if not worker.start():
                 return None
@@ -286,21 +287,9 @@ class StreamManager:
             worker.stop()
 
     def _get_or_create_gate(self, stream_id: str) -> PersistenceGate:
+        """Return the gate for ``stream_id``, building it from the config if new."""
         if stream_id not in self.gates:
-            self.gates[stream_id] = PersistenceGate(
-                fire_threshold=float(self.gate_cfg.get("fire_threshold", 0.55)),
-                smoke_threshold=float(self.gate_cfg.get("smoke_threshold", 0.50)),
-                n_of_m_required=int(self.gate_cfg.get("n_of_m_required", 3)),
-                n_of_m_window=int(self.gate_cfg.get("n_of_m_window", 5)),
-                cooldown_frames=int(self.gate_cfg.get("cooldown_frames", 6)),
-                hysteresis_delta=float(self.gate_cfg.get("hysteresis_delta", 0.10)),
-                require_physics_agreement=bool(
-                    self.gate_cfg.get("require_physics_agreement", False)
-                ),
-                auto_threshold=bool(self.gate_cfg.get("auto_threshold", True)),
-                min_fire_threshold=float(self.gate_cfg.get("min_fire_threshold", 0.35)),
-                min_smoke_threshold=float(self.gate_cfg.get("min_smoke_threshold", 0.35)),
-            )
+            self.gates[stream_id] = PersistenceGate.from_config(self.gate_cfg)
         return self.gates[stream_id]
 
     def reset_stream(self, stream_id: str) -> AlertState:
@@ -314,7 +303,11 @@ class StreamManager:
         return gate.state
 
     def infer_window(self, req: WindowInferenceRequest) -> WindowInferenceResponse:
-        """Process a temporal window through detection + PersistenceGate."""
+        """Process a temporal window through detection + PersistenceGate.
+
+        Takes the window request and returns the detections and gate decision.
+        An alert is recorded only when the stream goes from quiet to alerting.
+        """
         t0 = time.perf_counter()
         gate = self._get_or_create_gate(req.stream_id)
 
@@ -350,6 +343,7 @@ class StreamManager:
             is_consistent=req.physics_consistent,
         )
 
+        was_active = gate.state in (AlertState.FIRE, AlertState.SMOKE)
         decision = gate.update(
             FrameEvidence(
                 frame_index=req.frame_index,
@@ -360,7 +354,7 @@ class StreamManager:
             )
         )
 
-        if decision.alert_active:
+        if decision.alert_active and not was_active:
             alert_event = AlertEventSchema(
                 stream_id=req.stream_id,
                 frame_index=decision.frame_index,
@@ -371,8 +365,7 @@ class StreamManager:
                 alarm_duration_sec=self.alarm_duration_sec,
                 reason=decision.reason,
             )
-            self.alerts.append(alert_event)
-            self._dispatch_alarm_webhook(alert_event)
+            self._record_alert(alert_event)
 
         latency_ms = round((time.perf_counter() - t0) * 1000.0, 3)
         return WindowInferenceResponse(

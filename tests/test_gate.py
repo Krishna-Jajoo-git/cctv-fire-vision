@@ -143,6 +143,42 @@ class TestPersistenceGate(unittest.TestCase):
         eff_noisy, _ = pg.effective_thresholds()
         self.assertGreater(eff_noisy, 0.55)
 
+    def test_mixed_classes_do_not_add_up_to_an_alert(self) -> None:
+        """Two fire frames and one smoke frame are not three hits of one class."""
+        pg = PersistenceGate()
+        for i, (fire, smoke) in enumerate([(0.9, 0.0), (0.0, 0.9), (0.9, 0.0)]):
+            decision = pg.update(FrameEvidence(i, i * 0.5, fire, smoke))
+        self.assertFalse(decision.alert_active)
+        self.assertEqual(decision.window_hits, 2)
+
+    def test_hits_must_overlap_in_place(self) -> None:
+        """Detections jumping around do not alert; a steady, growing one does."""
+        def feed(pg: PersistenceGate, boxes: list) -> bool:
+            """Send one fire box per frame and return the final alert flag."""
+            for i, box in enumerate(boxes):
+                decision = pg.update(
+                    FrameEvidence(i, i * 0.5, 0.9, 0.0, fire_boxes=((*box, 0.9),))
+                )
+            return decision.alert_active
+
+        scattered = [(0, 0, 50, 50), (200, 200, 250, 250), (400, 0, 450, 50)]
+        growing = [(100, 100, 150, 150), (105, 90, 165, 150), (100, 80, 180, 155)]
+        self.assertFalse(feed(PersistenceGate(), scattered))
+        self.assertTrue(feed(PersistenceGate(), growing))
+
+    def test_fire_is_reported_when_both_classes_are_confirmed(self) -> None:
+        """A fire with a stronger smoke score is still reported as fire."""
+        pg = PersistenceGate()
+        for i in range(3):
+            decision = pg.update(FrameEvidence(i, i * 0.5, 0.70, 0.90))
+        self.assertEqual(decision.state, AlertState.FIRE)
+        self.assertAlmostEqual(decision.confidence, 0.70)
+
+    def test_from_config_ignores_unused_keys(self) -> None:
+        """Config values reach the gate; reserved Phase 2 keys are skipped."""
+        pg = PersistenceGate.from_config({"cooldown_frames": 4, "temperature": None})
+        self.assertEqual(pg.cooldown_frames, 4)
+
 
 if __name__ == "__main__":
     unittest.main()

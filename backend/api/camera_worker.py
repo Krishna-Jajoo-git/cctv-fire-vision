@@ -64,8 +64,14 @@ class CameraWorker:
         alarm_duration_sec: int = 5,
         model_lock: Optional[threading.Lock] = None,
         on_alert: Optional[Callable[[AlertEventSchema], None]] = None,
+        image_size: int = 640,
     ) -> None:
-        """Initialize a camera worker for a single USB or IP video stream."""
+        """Initialize a camera worker for a single USB or IP video stream.
+
+        ``image_size`` is the detector input size from ``data.image_size``; the
+        other arguments describe the source, gate, model and alert callback.
+        """
+        self.image_size = image_size
         self.stream_id = stream_id
         self.name = name
         self.source = source
@@ -256,10 +262,16 @@ class CameraWorker:
                 self.info = self.info.model_copy(update={"status": "OFFLINE"})
 
     def _process_frame(self, frame: Any, frame_idx: int, ts_sec: float) -> None:
-        """Run YOLO11s prediction (thread-safe) and update the N-of-M PersistenceGate."""
+        """Run YOLO11s prediction (thread-safe) and update the N-of-M PersistenceGate.
+
+        Takes the frame, its sample index and timestamp; returns nothing and
+        updates the stream info, overlay and alerts in place.
+        """
         t0 = time.perf_counter()
         fire_score = 0.0
         smoke_score = 0.0
+        fire_boxes: List[Tuple[int, int, int, int, float]] = []
+        smoke_boxes: List[Tuple[int, int, int, int, float]] = []
         boxes: List[Tuple[Tuple[int, int, int, int], str, Tuple[int, int, int]]] = []
 
         if self.model is not None:
@@ -268,14 +280,14 @@ class CameraWorker:
                     result = self.model.predict(
                         frame,
                         conf=self.conf_threshold,
-                        imgsz=640,
+                        imgsz=self.image_size,
                         verbose=False,
                     )[0]
             else:
                 result = self.model.predict(
                     frame,
                     conf=self.conf_threshold,
-                    imgsz=640,
+                    imgsz=self.image_size,
                     verbose=False,
                 )[0]
             for box in result.boxes:
@@ -286,8 +298,10 @@ class CameraWorker:
                 boxes.append(((x1, y1, x2, y2), f"{cls_name} {conf:.2f}", color))
                 if cls_name == "fire":
                     fire_score = max(fire_score, conf)
+                    fire_boxes.append((x1, y1, x2, y2, conf))
                 elif cls_name == "smoke":
                     smoke_score = max(smoke_score, conf)
+                    smoke_boxes.append((x1, y1, x2, y2, conf))
 
         decision = self.gate.update(
             FrameEvidence(
@@ -296,6 +310,8 @@ class CameraWorker:
                 fire_score=fire_score,
                 smoke_score=smoke_score,
                 physics_consistent=True,
+                fire_boxes=tuple(fire_boxes),
+                smoke_boxes=tuple(smoke_boxes),
             )
         )
         latency_ms = round((time.perf_counter() - t0) * 1000.0, 2)

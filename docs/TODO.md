@@ -12,7 +12,7 @@ All 17 project tests pass, but several parts behave wrongly in ways the tests do
 
 | Part | Verdict | What was found |
 | --- | --- | --- |
-| YOLO11s detector trained on D-Fire (50 epochs, 640 px) | Done | Validation: precision 0.78, recall 0.71, mAP@50 0.78, mAP@50:95 0.46. Per-class and per-condition scores still needed. |
+| YOLO11s detector trained on D-Fire (50 epochs, 640 px) | Done | Validation: precision 0.78, recall 0.71, mAP@50 0.78, mAP@50:95 0.46. D-Fire test (4,302 images): smoke precision 0.82, recall 0.79, mAP@50 0.83, mAP@50:95 0.52; fire precision 0.71, recall 0.66, mAP@50 0.71, mAP@50:95 0.38. Per-condition scores still needed. |
 | Class numbering | Wrong | The model uses 0 = smoke, 1 = fire. The config and guides say the reverse. |
 | 3-of-5 alert rule | Partly right | Fire, smoke, fire in three frames raises a fire alert, wherever each box is. An alert stays on for 8 empty frames. |
 | Auto-adjusting thresholds (on by default) | Partly right | Low scores raise the threshold. In a simulated slow smoke build-up, the first alert came at 51 s, against 31 s with fixed thresholds. |
@@ -138,6 +138,28 @@ The lack of labelled video is the largest risk: still images can't train the tem
 - [ ] Compare three setups: detector alone, plus attention and ConvLSTM, plus the false alarm check
 - [ ] Train on D-Fire, test on FASDD
 
+## Planned after spatial attention and ConvLSTM
+
+### Setup questions for each camera
+
+- [ ] At setup, ask the place type (any, with "Other"), whether flame, steam or smoke are normal there, and how serious a fire would be
+- [ ] Map each place type to a behaviour (the figures must come from testing, not guesses):
+  - Balanced: home rooms, schools, offices, shops, and anything unanswered
+  - Tolerant of normal cooking or work: kitchens, canteens, welding workshops, parking; still alert on growth or spread
+  - Sensitive to small, distant smoke: warehouses, factory halls, atriums
+  - Most sensitive: server, data and electrical rooms, fuel and chemical stores
+  - Outdoor: wait longer because of sunlight, fog and dust
+- [ ] No setting may switch detection off; warn that higher sensitivity means more false alarms
+- [ ] Keep settings per camera (the settings endpoint currently changes every camera at once)
+- [ ] State that the system supplements certified detectors and alarms and does not replace them
+
+### Calibration to each camera's view
+
+- [ ] Learn what keeps triggering falsely (reflections, shine) on the user's own machine, with no retraining and alerts still on
+- [ ] Show the user snapshots of what will be treated as normal, to approve or remove
+- [ ] Ignore a detection only if place, size and look match and it is not growing or moving like flame or smoke
+- [ ] Test that a real fire at a learned spot still alerts
+
 ## Research notes
 
 An ordinary camera can't see heat, so the project shouldn't claim detection before smoke or flame is visible. A thermal camera or smoke sensor is a possible later extension.
@@ -155,5 +177,6 @@ Further reading:
 3. Write the evaluation command and measure the current detector with and without the 3-of-5 rule.
 4. Build feature extraction, spatial attention and ConvLSTM training.
 5. Add motion and consistency checks.
-6. Run the comparison, condition, cross-dataset and speed tests.
-7. Harden the live system against camera and notification failures.
+6. Add camera setup questions and calibration to each view.
+7. Run the comparison, condition, place type, cross-dataset and speed tests.
+8. Harden the live system against camera and notification failures.

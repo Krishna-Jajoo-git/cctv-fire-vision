@@ -125,6 +125,24 @@ class TestPersistenceGate(unittest.TestCase):
         with self.assertRaises(ValueError):
             pg.update(FrameEvidence(1, 0.5, fire_score=1.2, smoke_score=0.1))
 
+    def test_auto_threshold_adapts_to_scene_noise(self) -> None:
+        pg = PersistenceGate(
+            n_of_m_required=1,
+            n_of_m_window=3,
+            auto_threshold=True,
+            min_fire_threshold=0.35,
+            min_smoke_threshold=0.35,
+        )
+        # Clean scene -> effective threshold stays at 0.35 floor
+        eff_clean, _ = pg.effective_thresholds()
+        self.assertAlmostEqual(eff_clean, 0.35)
+
+        # Noisy scene (ambient scores ~0.20) -> effective threshold rises to suppress distractors
+        for i in range(10):
+            pg.update(FrameEvidence(i, float(i), fire_score=0.20, smoke_score=0.20))
+        eff_noisy, _ = pg.effective_thresholds()
+        self.assertGreater(eff_noisy, 0.55)
+
 
 if __name__ == "__main__":
     unittest.main()

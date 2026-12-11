@@ -136,6 +136,17 @@ class TestBackendAPI(unittest.TestCase):
         )
         self.assertEqual(bad_src.status_code, 400)
 
+        cfg = self.client.get("/api/v1/config")
+        self.assertEqual(cfg.status_code, 200)
+        self.assertEqual(cfg.json()["alarm_duration_sec"], 5)
+
+        upd = self.client.patch(
+            "/api/v1/config",
+            json={"use_prototype_duration": False},
+        )
+        self.assertEqual(upd.status_code, 200)
+        self.assertEqual(upd.json()["alarm_duration_sec"], 120)
+
 
 if __name__ == "__main__":
     unittest.main()

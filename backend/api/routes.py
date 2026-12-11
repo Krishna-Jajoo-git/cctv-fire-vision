@@ -11,11 +11,13 @@ from backend import __version__
 from backend.api.schemas import (
     AlertEventSchema,
     ConnectStreamRequest,
+    GateConfigSchema,
     HealthResponse,
     MetricsSummaryResponse,
     ResetStreamResponse,
     ScanCamerasResponse,
     StreamInfoSchema,
+    UpdateGateConfigRequest,
     WindowInferenceRequest,
     WindowInferenceResponse,
 )
@@ -27,6 +29,29 @@ router = APIRouter()
 
 def _get_manager(request: Request) -> StreamManager:
     return request.app.state.stream_manager
+
+
+@router.get(
+    "/api/v1/config",
+    response_model=GateConfigSchema,
+    tags=["config"],
+)
+def get_config(request: Request) -> GateConfigSchema:
+    """Return active PersistenceGate and alarm configuration."""
+    return _get_manager(request).get_config()
+
+
+@router.patch(
+    "/api/v1/config",
+    response_model=GateConfigSchema,
+    tags=["config"],
+)
+def update_config(
+    payload: UpdateGateConfigRequest,
+    request: Request,
+) -> GateConfigSchema:
+    """Update runtime decision gate thresholds or alarm duration."""
+    return _get_manager(request).update_config(payload)
 
 
 @router.get("/health", response_model=HealthResponse, tags=["system"])
@@ -101,12 +126,16 @@ def disconnect_stream(stream_id: str, request: Request) -> dict[str, str]:
 async def stream_video_mjpeg(stream_id: str, request: Request) -> StreamingResponse:
     """Serve live annotated MJPEG video frames for a connected stream."""
     manager = _get_manager(request)
-    if stream_id not in manager.workers:
+    worker = manager.workers.get(stream_id)
+    if worker is None or not worker.is_alive:
         raise HTTPException(status_code=404, detail=f"Stream {stream_id} not found")
 
     async def _mjpeg_generator() -> AsyncIterator[bytes]:
-        while stream_id in manager.workers:
-            jpeg = manager.get_stream_frame(stream_id)
+        # Bind to this exact worker instance so disconnect/reconnect cleanly closes old streams.
+        while manager.workers.get(stream_id) is worker and worker.is_alive:
+            if await request.is_disconnected():
+                break
+            jpeg = worker.get_latest_jpeg()
             if jpeg is not None:
                 yield (
                     b"--frame\r\n"
@@ -115,7 +144,7 @@ async def stream_video_mjpeg(stream_id: str, request: Request) -> StreamingRespo
                     + jpeg
                     + b"\r\n"
                 )
-            await asyncio.sleep(0.08)
+            await asyncio.sleep(0.06)
 
     return StreamingResponse(
         _mjpeg_generator(),

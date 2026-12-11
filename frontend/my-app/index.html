@@ -1,13 +1,78 @@
-﻿<!doctype html>
-<html lang="en">
+<!doctype html>
+<html lang="en" class="dark">
   <head>
     <meta charset="UTF-8" />
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <meta name="description" content="CCTV Fire & Smoke Vision - spatiotemporal early fire and smoke detection dashboard." />
-    <title>CCTV Fire Vision | Monitoring Console</title>
+    <title>CCTV Fire Vision — Spatiotemporal Monitoring</title>
+    <script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+    <script>
+      window.tailwind = window.tailwind || {};
+      window.tailwind.config = {
+        darkMode: 'class',
+        theme: {
+          extend: {
+            colors: {
+              'success': '#10B981',
+              'on-success': '#022C22',
+              'warning': '#F59E0B',
+              'on-warning': '#451A03',
+              'critical': '#EF4444',
+              'on-critical': '#1C1C1C',
+              'dark-primary': '#FFB690',
+              'dark-on-primary': '#552100',
+              'dark-primary-container': '#F97316',
+              'dark-on-primary-container': '#582200',
+              'dark-tertiary': '#7BD0FF',
+              'dark-on-tertiary': '#00354A',
+              'dark-tertiary-container': '#00A6DF',
+              'dark-on-tertiary-container': '#00374D',
+              'dark-background': '#081425',
+              'dark-surface': '#081425',
+              'dark-surface-container-lowest': '#040E1F',
+              'dark-surface-container-low': '#111C2D',
+              'dark-surface-container': '#152031',
+              'dark-surface-container-high': '#1F2A3C',
+              'dark-surface-container-highest': '#2A3548',
+              'dark-on-surface': '#D8E3FB',
+              'dark-on-surface-variant': '#E0C0B1',
+              'dark-outline': '#A78B7D',
+              'dark-outline-variant': '#584237',
+            },
+            fontFamily: {
+              'display': ['"Schibsted Grotesk"', 'sans-serif'],
+              'headline': ['"Schibsted Grotesk"', 'sans-serif'],
+              'title': ['"Schibsted Grotesk"', 'sans-serif'],
+              'body': ['"Reddit Sans"', 'sans-serif'],
+              'label': ['"Reddit Sans"', 'sans-serif'],
+              'mono': ['"Spline Sans Mono"', 'monospace'],
+            },
+          },
+        },
+      };
+    </script>
+    <link href="https://fonts.googleapis.com/css2?family=Schibsted+Grotesk:wght@400;600;700&family=Reddit+Sans:wght@400;600&family=Spline+Sans+Mono:wght@500&display=swap" rel="stylesheet" />
+    <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&display=block" rel="stylesheet" />
+    <style>
+      .material-symbols-outlined {
+        display: inline-block;
+        width: 1em;
+        height: 1em;
+        line-height: 1 !important;
+        box-sizing: content-box;
+        overflow: hidden;
+        white-space: nowrap;
+        direction: ltr;
+        vertical-align: middle;
+      }
+      body {
+        margin: 0;
+        background-color: #081425;
+        color: #D8E3FB;
+      }
+    </style>
   </head>
-  <body>
+  <body class="bg-dark-surface text-dark-on-surface font-body min-h-screen">
     <div id="root"></div>
     <script type="module" src="/src/main.tsx"></script>
   </body>

@@ -6,6 +6,68 @@
     "version": "0.1.0"
   },
   "paths": {
+    "/api/v1/config": {
+      "get": {
+        "tags": [
+          "config"
+        ],
+        "summary": "Get Config",
+        "description": "Return active PersistenceGate and alarm configuration.",
+        "operationId": "get_config_api_v1_config_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GateConfigSchema"
+                }
+              }
+            }
+          }
+        }
+      },
+      "patch": {
+        "tags": [
+          "config"
+        ],
+        "summary": "Update Config",
+        "description": "Update runtime decision gate thresholds or alarm duration.",
+        "operationId": "update_config_api_v1_config_patch",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateGateConfigRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GateConfigSchema"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/health": {
       "get": {
         "tags": [
@@ -548,6 +610,74 @@
         "title": "DecisionSchema",
         "description": "N-of-M PersistenceGate decision output."
       },
+      "GateConfigSchema": {
+        "properties": {
+          "fire_threshold": {
+            "type": "number",
+            "maximum": 1.0,
+            "minimum": 0.0,
+            "title": "Fire Threshold"
+          },
+          "smoke_threshold": {
+            "type": "number",
+            "maximum": 1.0,
+            "minimum": 0.0,
+            "title": "Smoke Threshold"
+          },
+          "auto_threshold": {
+            "type": "boolean",
+            "title": "Auto Threshold",
+            "default": true
+          },
+          "n_of_m_required": {
+            "type": "integer",
+            "minimum": 1.0,
+            "title": "N Of M Required"
+          },
+          "n_of_m_window": {
+            "type": "integer",
+            "minimum": 1.0,
+            "title": "N Of M Window"
+          },
+          "cooldown_frames": {
+            "type": "integer",
+            "minimum": 0.0,
+            "title": "Cooldown Frames"
+          },
+          "use_prototype_duration": {
+            "type": "boolean",
+            "title": "Use Prototype Duration"
+          },
+          "alarm_duration_sec": {
+            "type": "integer",
+            "minimum": 1.0,
+            "title": "Alarm Duration Sec"
+          },
+          "webhook_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Webhook Url"
+          }
+        },
+        "type": "object",
+        "required": [
+          "fire_threshold",
+          "smoke_threshold",
+          "n_of_m_required",
+          "n_of_m_window",
+          "cooldown_frames",
+          "use_prototype_duration",
+          "alarm_duration_sec"
+        ],
+        "title": "GateConfigSchema",
+        "description": "Active decision gate and alarm settings exposed to the UI."
+      },
       "HTTPValidationError": {
         "properties": {
           "detail": {
@@ -885,6 +1015,25 @@
             "title": "Alarm Duration Sec",
             "default": 5
           },
+          "effective_fire_threshold": {
+            "type": "number",
+            "maximum": 1.0,
+            "minimum": 0.0,
+            "title": "Effective Fire Threshold",
+            "default": 0.55
+          },
+          "effective_smoke_threshold": {
+            "type": "number",
+            "maximum": 1.0,
+            "minimum": 0.0,
+            "title": "Effective Smoke Threshold",
+            "default": 0.5
+          },
+          "auto_threshold": {
+            "type": "boolean",
+            "title": "Auto Threshold",
+            "default": true
+          },
           "fps": {
             "type": "number",
             "minimum": 0.0,
@@ -968,6 +1117,72 @@
         ],
         "title": "TemporalScoresSchema",
         "description": "Clip-level class probabilities from TemporalConvLSTM."
+      },
+      "UpdateGateConfigRequest": {
+        "properties": {
+          "fire_threshold": {
+            "anyOf": [
+              {
+                "type": "number",
+                "maximum": 1.0,
+                "minimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Fire Threshold"
+          },
+          "smoke_threshold": {
+            "anyOf": [
+              {
+                "type": "number",
+                "maximum": 1.0,
+                "minimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Smoke Threshold"
+          },
+          "auto_threshold": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Auto Threshold"
+          },
+          "use_prototype_duration": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Use Prototype Duration"
+          },
+          "webhook_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Webhook Url"
+          }
+        },
+        "type": "object",
+        "title": "UpdateGateConfigRequest",
+        "description": "Partial runtime update for decision gate and alarm settings."
       },
       "ValidationError": {
         "properties": {

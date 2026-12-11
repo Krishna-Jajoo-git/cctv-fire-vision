@@ -1,0 +1,159 @@
+# Fire and smoke detection: to-do list
+
+As of 11 Dec 2026
+
+The trained detector and basic alert logic exist, but spatial attention, temporal learning and evaluation are still to be built. This list covers the first version of the problem statement: *A Spatiotemporal Attention-Based Deep Learning Framework for Early Fire and Smoke Detection with False Alarm Reduction in Video Surveillance*.
+
+Dashboard and UI work is left out. Uncertainty estimation and calibration belong to the revised version, so they are left out too.
+
+## Already done, and whether it is correct
+
+All 17 project tests pass, but several parts behave wrongly in ways the tests don't check. Checked against commit `d40293e`.
+
+| Part | Verdict | What was found |
+| --- | --- | --- |
+| YOLO11s detector trained on D-Fire (50 epochs, 640 px) | Done | Validation: precision 0.78, recall 0.71, mAP@50 0.78, mAP@50:95 0.46. Per-class and per-condition scores still needed. |
+| Class numbering | Wrong | The model uses 0 = smoke, 1 = fire. The config and guides say the reverse. |
+| 3-of-5 alert rule | Partly right | Fire, smoke, fire in three frames raises a fire alert, wherever each box is. An alert stays on for 8 empty frames. |
+| Auto-adjusting thresholds (on by default) | Partly right | Low scores raise the threshold. In a simulated slow smoke build-up, the first alert came at 51 s, against 31 s with fixed thresholds. |
+| Precision, recall, F1, false positive rate, false alarms per hour | Right | Formulas and tests are sound. Nothing has been measured with them yet. |
+| Time-to-detection formula | Partly right | An alert raised before smoke starts gives a negative time. It should count as a false alarm. |
+| 8-frame window builder | Right, unused | No pipeline calls it. |
+| ConvLSTM model | Shell only | Output shape is correct. It is untrained, unused and has no training code. |
+| Feature size setting | Wrong | Config expects 256 channels. The small-object layer (P3) gives 128; the next (P4) gives 256. |
+| Model loading in the API | Wrong | Only looks in `outputs/weights/`. With the model in `models/best.pt`, the API starts in mock mode and detects nothing. |
+| Live camera processing | Partly right | Cameras now share the model safely. Failed cameras are still dropped silently, and no evidence is saved. |
+| Inference API | Wrong | Ignores the frames sent, returns made-up boxes and motion values, and trusts scores from any caller. |
+| Settings endpoint (`/api/v1/config`) | Wrong | Anyone who can reach the API can change thresholds or redirect notifications. |
+| Webhook notification | Partly right | Sends once. Failures are ignored, with no retry or log. |
+| Docker setup | Wrong (from reading the files) | The model in `models/` is neither copied nor mounted, so the container would run without it. Not built or run. |
+| Command-line video detection | Not tested | Saves snapshots, but uses its own fixed thresholds and 3 frames per second, not 2. |
+| Evaluation command (`run_eval.py`) | Shell only | Checks the config and stops. |
+
+## Fixes to existing code
+
+Do these first, because later results depend on them.
+
+- [ ] Load the model from `models/best.pt` or the configured path, so the API stops starting in mock mode
+- [ ] Stop auto-adjusting thresholds delaying slowly growing smoke, or turn them off
+- [ ] Make class numbers match the trained model (0 = smoke, 1 = fire) in config, schemas and guides
+- [ ] Require repeated detections of the same class in overlapping places before alerting
+- [ ] Shorten how long an alert stays on after detections stop, and set it in seconds
+- [ ] Treat alerts before smoke onset as false alarms in the time-to-detection calculation
+- [ ] Use one set of thresholds and frame rate, read from `config.yaml`, in both the API and the command-line script
+- [ ] Stop the metrics endpoint reporting 0 false alarms over 10 hours when nothing has been measured
+- [ ] Remove the made-up boxes and motion values from the inference endpoint, or limit it to testing
+- [ ] Add a login or key to the API, including the settings endpoint, and hide camera passwords in stream listings
+- [ ] Record one alert per event in the inference endpoint, not one per window
+- [ ] Copy or mount the model in Docker
+- [ ] Share `best.pt` with the team (git ignores it) and record how it was trained
+
+## Missing features
+
+These are what the problem statement asks for and the project doesn't have yet.
+
+### Input and preprocessing
+
+- [ ] Frame extraction at 2–3 frames per second (currently an empty stub)
+- [ ] Resizing, normalisation and augmentation for video clips
+
+### Spatial attention and temporal learning
+
+- [ ] Feature extraction from the trained detector's P3 and P4 layers
+- [ ] Channel matching between those layers and the temporal model
+- [ ] A spatial attention block, switchable so its effect can be measured
+- [ ] A clip loader with one label per clip: fire, smoke or neither
+- [ ] ConvLSTM training script, with train, validation and test split by whole video
+- [ ] ConvLSTM inference joined to the live pipeline
+
+YOLO11s already contains some attention, so the report must show what the added block improves.
+
+### False alarm check
+
+- [ ] Motion analysis inside detected boxes, such as optical flow (currently an empty stub)
+- [ ] Consistency checks on box position and growth across frames
+- [ ] One decision that combines detector confidence, temporal score and motion
+
+### Alert output
+
+- [ ] Box location, confidence and real clock time in every alert
+- [ ] Snapshot and short clip saved per alert, including the seconds before it
+- [ ] Alerts stored on disk so they survive a restart
+
+### Real-time speed
+
+- [ ] Measure frames per second, delay per 8-frame window and peak GPU memory
+- [ ] Export to ONNX or TensorRT if the speed target (under 80 ms per window) is missed
+
+## Robustness
+
+Robust here means two things: the model isn't easily fooled, and the system says so when it can't see.
+
+### Against false alarms and missed fires
+
+- [ ] Collect look-alikes as training negatives: cloud, fog, steam, dust, sunlight, lamps, waterfalls
+- [ ] Feed false alarms found in testing back into training
+- [ ] Score fog, rain, low light and busy backgrounds separately
+- [ ] Tune fire and smoke thresholds separately on validation videos
+- [ ] Check small, early smoke; try a larger input or tiling if it is missed
+- [ ] Allow ignore zones per camera, such as sky or a steam vent
+- [ ] Test a moving camera (drone), since camera movement confuses motion analysis
+
+### Against system failure
+
+- [ ] Reconnect a dropped camera and raise a "camera offline" warning
+- [ ] Detect a frozen, blocked or blacked-out picture
+- [ ] Refuse to report a camera as live when no model is loaded
+- [x] Give each camera its own model instance or a safe queue
+- [ ] Always process the newest frame, so delay doesn't build up
+- [ ] Retry failed notifications and log them; keep a local alarm that works without internet
+- [ ] Run for several hours without crashes or memory growth
+
+## Data and evaluation
+
+The lack of labelled video is the largest risk: still images can't train the temporal model or time a detection.
+
+### Data
+
+| Dataset | Use | Note |
+| --- | --- | --- |
+| [D-Fire](https://github.com/gaiasd/DFireDataset) | Detector training | Over 21,000 images, including 9,838 with neither fire nor smoke. Links some surveillance videos. |
+| [FASDD](https://essd.copernicus.org/preprints/essd-2023-73/essd-2023-73.pdf) | Cross-dataset test, harder conditions | About 100,000 images, day and night, indoor and outdoor. Check class numbers before use. |
+| [MIVIA fire](https://mivia.unisa.it/datasets/video-analysis-datasets/fire-detection-dataset/) and [MIVIA smoke](https://mivia.unisa.it/datasets/video-analysis-datasets/smoke-detection-dataset/) | Video training and testing | The pages could not be read; confirm size, labels and licence. |
+| FireAndSmoke, UCF-Crime | Hard and normal negatives | Named in the problem statement and team plan; not checked. |
+| Own recordings | False alarm testing | Normal scenes plus steam, glare and low light. |
+
+- [ ] Download the video sets and check their licences
+- [ ] Label each clip, and mark when smoke or fire first appears
+- [ ] Record at least 10 hours of no-fire video for the false alarm test
+- [ ] Keep a list of files and splits, with no video shared between splits
+
+### Evaluation
+
+- [ ] One command that produces every number in the report
+- [ ] Precision, recall, F1, false positive rate, mAP@50 and mAP@50:95
+- [ ] State whether each recall figure is per box, per clip or per fire event
+- [ ] False alarms per hour, with its confidence range
+- [ ] Detection delay from the marked start time
+- [ ] Compare three setups: detector alone, plus attention and ConvLSTM, plus the false alarm check
+- [ ] Train on D-Fire, test on FASDD
+
+## Research notes
+
+An ordinary camera can't see heat, so the project shouldn't claim detection before smoke or flame is visible. A thermal camera or smoke sensor is a possible later extension.
+
+Further reading:
+
+- [FIgLib and SmokeyNet](https://arxiv.org/abs/2112.08598): image sequences for early wildfire smoke, with a public set of nearly 25,000 images from fixed cameras.
+- [Attention-based spatio-temporal fire and smoke detection](https://arxiv.org/abs/2610.20141): staged design where each part reduces the previous part's errors. Only the summary was read, and it gives no figures.
+- [FASDD paper](https://essd.copernicus.org/preprints/essd-2023-73/essd-2023-73.pdf): notes that flame is confused with lights and sun, and smoke with clouds and waterfalls.
+
+## Order of work
+
+1. Fix class numbers, share the model file and make the API load it.
+2. Start collecting and labelling video; this runs alongside everything else.
+3. Write the evaluation command and measure the current detector with and without the 3-of-5 rule.
+4. Build feature extraction, spatial attention and ConvLSTM training.
+5. Add motion and consistency checks.
+6. Run the comparison, condition, cross-dataset and speed tests.
+7. Harden the live system against camera and notification failures.

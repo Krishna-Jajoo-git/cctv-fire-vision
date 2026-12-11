@@ -140,6 +140,9 @@ class StreamInfoSchema(BaseModel):
     window_hits: int = Field(default=0, ge=0)
     window_size: int = Field(default=5, ge=1)
     alarm_duration_sec: int = Field(default=5, ge=1)
+    effective_fire_threshold: float = Field(default=0.55, ge=0.0, le=1.0)
+    effective_smoke_threshold: float = Field(default=0.50, ge=0.0, le=1.0)
+    auto_threshold: bool = True
     fps: float = Field(default=2.0, ge=0.0)
     inference_latency_ms: float = Field(default=0.0, ge=0.0)
     last_event: Optional[str] = None
@@ -158,3 +161,27 @@ class ScanCamerasResponse(BaseModel):
 
     connected_count: int = Field(ge=0)
     streams: List[StreamInfoSchema]
+
+
+class GateConfigSchema(BaseModel):
+    """Active decision gate and alarm settings exposed to the UI."""
+
+    fire_threshold: float = Field(ge=0.0, le=1.0)
+    smoke_threshold: float = Field(ge=0.0, le=1.0)
+    auto_threshold: bool = True
+    n_of_m_required: int = Field(ge=1)
+    n_of_m_window: int = Field(ge=1)
+    cooldown_frames: int = Field(ge=0)
+    use_prototype_duration: bool
+    alarm_duration_sec: int = Field(ge=1)
+    webhook_url: Optional[str] = None
+
+
+class UpdateGateConfigRequest(BaseModel):
+    """Partial runtime update for decision gate and alarm settings."""
+
+    fire_threshold: Optional[float] = Field(default=None, ge=0.0, le=1.0)
+    smoke_threshold: Optional[float] = Field(default=None, ge=0.0, le=1.0)
+    auto_threshold: Optional[bool] = None
+    use_prototype_duration: Optional[bool] = None
+    webhook_url: Optional[str] = None

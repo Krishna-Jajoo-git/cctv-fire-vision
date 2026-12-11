@@ -50,6 +50,9 @@ physics:
 decision_gate:
   fire_threshold: 0.55
   smoke_threshold: 0.50
+  auto_threshold: true    # Automatically adapt thresholds based on scene noise
+  min_fire_threshold: 0.35
+  min_smoke_threshold: 0.35
   n_of_m_required: 3      # N=3 positive windows required
   n_of_m_window: 5        # out of M=5 consecutive windows
   cooldown_frames: 6

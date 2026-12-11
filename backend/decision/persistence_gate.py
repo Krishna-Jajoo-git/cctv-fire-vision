@@ -39,7 +39,11 @@ class PersistenceGate:
         cooldown_frames: int = 6,
         hysteresis_delta: float = 0.10,
         require_physics_agreement: bool = False,
+        auto_threshold: bool = False,
+        min_fire_threshold: float = 0.35,
+        min_smoke_threshold: float = 0.35,
     ) -> None:
+        """Initialize the temporal PersistenceGate and optional auto-thresholding."""
         if n_of_m_required <= 0:
             raise ValueError("n_of_m_required must be positive.")
         if n_of_m_window < n_of_m_required:
@@ -56,9 +60,14 @@ class PersistenceGate:
         self.cooldown_frames = cooldown_frames
         self.hysteresis_delta = hysteresis_delta
         self.require_physics_agreement = require_physics_agreement
+        self.auto_threshold = auto_threshold
+        self.min_fire_threshold = min_fire_threshold
+        self.min_smoke_threshold = min_smoke_threshold
 
         self.state: AlertState = AlertState.NO_EVENT
         self._history: Deque[Optional[str]] = deque(maxlen=n_of_m_window)
+        self._ambient_fire: Deque[float] = deque(maxlen=30)
+        self._ambient_smoke: Deque[float] = deque(maxlen=30)
         self.cooldown_remaining: int = 0
         self.active_class: Optional[str] = None
 
@@ -66,8 +75,38 @@ class PersistenceGate:
         """Reset gate state between independent video streams."""
         self.state = AlertState.NO_EVENT
         self._history.clear()
+        self._ambient_fire.clear()
+        self._ambient_smoke.clear()
         self.cooldown_remaining = 0
         self.active_class = None
+
+    def effective_thresholds(self) -> tuple[float, float]:
+        """Compute active (fire_threshold, smoke_threshold), adapting to ambient noise if enabled."""
+        if not self.auto_threshold:
+            return self.fire_threshold, self.smoke_threshold
+
+        # Quiet scenes lower the cutoff toward min_threshold for early/dim detections;
+        # noisy scenes (high distractor scores) raise the cutoff to prevent false alarms.
+        avg_fire = (
+            sum(self._ambient_fire) / len(self._ambient_fire)
+            if self._ambient_fire
+            else 0.0
+        )
+        avg_smoke = (
+            sum(self._ambient_smoke) / len(self._ambient_smoke)
+            if self._ambient_smoke
+            else 0.0
+        )
+
+        eff_fire = min(
+            0.70,
+            max(self.min_fire_threshold, self.min_fire_threshold + avg_fire * 1.5),
+        )
+        eff_smoke = min(
+            0.70,
+            max(self.min_smoke_threshold, self.min_smoke_threshold + avg_smoke * 1.5),
+        )
+        return round(eff_fire, 4), round(eff_smoke, 4)
 
     @property
     def window_hits(self) -> int:
@@ -97,12 +136,18 @@ class PersistenceGate:
             )
 
         # Apply hysteresis offset when already alerting to prevent rapid on/off chatter.
+        base_fire, base_smoke = self.effective_thresholds()
         offset = self.hysteresis_delta if self._is_active_alert() else 0.0
-        fire_thr = max(0.0, self.fire_threshold - offset)
-        smoke_thr = max(0.0, self.smoke_threshold - offset)
+        fire_thr = max(0.0, base_fire - offset)
+        smoke_thr = max(0.0, base_smoke - offset)
 
         fire_hit = evidence.fire_score >= fire_thr
         smoke_hit = evidence.smoke_score >= smoke_thr
+
+        # Update ambient noise baseline only on non-alert frames so real fires don't raise it.
+        if not fire_hit and not smoke_hit:
+            self._ambient_fire.append(evidence.fire_score)
+            self._ambient_smoke.append(evidence.smoke_score)
 
         if not fire_hit and not smoke_hit:
             return (

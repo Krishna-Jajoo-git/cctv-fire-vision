@@ -14,11 +14,13 @@ from backend.api.camera_worker import CameraWorker, probe_usb_cameras
 from backend.api.schemas import (
     AlertEventSchema,
     DecisionSchema,
+    GateConfigSchema,
     MetricsSummaryResponse,
     PhysicsSchema,
     SpatialDetectionSchema,
     StreamInfoSchema,
     TemporalScoresSchema,
+    UpdateGateConfigRequest,
     WindowInferenceRequest,
     WindowInferenceResponse,
 )
@@ -60,6 +62,7 @@ class StreamManager:
         self.alerts: List[AlertEventSchema] = []
         self._alerts_lock = threading.Lock()
         self._workers_lock = threading.Lock()
+        self._model_lock = threading.Lock()
         self.cuda: bool = _cuda_available()
         self.yolo_model: Any = self._load_yolo_model()
         self.mode: Literal["mock", "live"] = self._resolve_mode()
@@ -171,6 +174,7 @@ class StreamManager:
                 sample_fps=float(self.data_cfg.get("sample_fps", 2.0)),
                 conf_threshold=float(self.spatial_cfg.get("conf_threshold", 0.35)),
                 alarm_duration_sec=self.alarm_duration_sec,
+                model_lock=self._model_lock,
                 on_alert=self._record_alert,
             )
             if not worker.start():
@@ -211,6 +215,46 @@ class StreamManager:
             worker = self.workers.get(stream_id)
         return worker.get_latest_jpeg() if worker is not None else None
 
+    def get_config(self) -> GateConfigSchema:
+        """Return active decision gate and alarm configuration."""
+        return GateConfigSchema(
+            fire_threshold=float(self.gate_cfg.get("fire_threshold", 0.55)),
+            smoke_threshold=float(self.gate_cfg.get("smoke_threshold", 0.50)),
+            auto_threshold=bool(self.gate_cfg.get("auto_threshold", True)),
+            n_of_m_required=int(self.gate_cfg.get("n_of_m_required", 3)),
+            n_of_m_window=int(self.gate_cfg.get("n_of_m_window", 5)),
+            cooldown_frames=int(self.gate_cfg.get("cooldown_frames", 6)),
+            use_prototype_duration=bool(self.alarm_cfg.get("use_prototype_duration", False)),
+            alarm_duration_sec=self.alarm_duration_sec,
+            webhook_url=self.webhook_url,
+        )
+
+    def update_config(self, payload: UpdateGateConfigRequest) -> GateConfigSchema:
+        """Update runtime thresholds/alarm duration across all active gates and workers."""
+        if payload.fire_threshold is not None:
+            self.gate_cfg["fire_threshold"] = payload.fire_threshold
+            for gate in self.gates.values():
+                gate.fire_threshold = payload.fire_threshold
+        if payload.smoke_threshold is not None:
+            self.gate_cfg["smoke_threshold"] = payload.smoke_threshold
+            for gate in self.gates.values():
+                gate.smoke_threshold = payload.smoke_threshold
+        if payload.auto_threshold is not None:
+            self.gate_cfg["auto_threshold"] = payload.auto_threshold
+            for gate in self.gates.values():
+                gate.auto_threshold = payload.auto_threshold
+        if payload.use_prototype_duration is not None:
+            self.alarm_cfg["use_prototype_duration"] = payload.use_prototype_duration
+            self.alarm_duration_sec = self._resolve_alarm_duration()
+            for worker in self.workers.values():
+                worker.alarm_duration_sec = self.alarm_duration_sec
+                worker.info = worker.info.model_copy(
+                    update={"alarm_duration_sec": self.alarm_duration_sec}
+                )
+        if payload.webhook_url is not None:
+            self.webhook_url = payload.webhook_url.strip() or None
+        return self.get_config()
+
     def shutdown(self) -> None:
         """Stop all active camera worker threads cleanly on app shutdown."""
         with self._workers_lock:
@@ -231,11 +275,18 @@ class StreamManager:
                 require_physics_agreement=bool(
                     self.gate_cfg.get("require_physics_agreement", False)
                 ),
+                auto_threshold=bool(self.gate_cfg.get("auto_threshold", True)),
+                min_fire_threshold=float(self.gate_cfg.get("min_fire_threshold", 0.35)),
+                min_smoke_threshold=float(self.gate_cfg.get("min_smoke_threshold", 0.35)),
             )
         return self.gates[stream_id]
 
     def reset_stream(self, stream_id: str) -> AlertState:
-        """Reset the PersistenceGate state for a specific stream."""
+        """Reset the PersistenceGate (and active CameraWorker if any) for stream_id."""
+        with self._workers_lock:
+            worker = self.workers.get(stream_id)
+        if worker is not None:
+            return worker.reset()
         gate = self._get_or_create_gate(stream_id)
         gate.reset()
         return gate.state

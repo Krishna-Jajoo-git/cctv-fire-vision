@@ -4,8 +4,10 @@ import os
 import sys
 import threading
 import time
+import uuid
 from datetime import datetime
-from typing import Any, Callable, List, Optional, Set, Union
+from pathlib import Path
+from typing import Any, Callable, List, Optional, Set, Tuple, Union
 
 import cv2
 
@@ -39,7 +41,8 @@ def probe_usb_cameras(
         try:
             if cap.isOpened():
                 ok, frame = cap.read()
-                if ok and frame is not None:
+                # Skip pure-black virtual/IR streams (e.g., Windows Hello IR sensor).
+                if ok and frame is not None and float(frame.mean()) >= 1.5:
                     found.append(idx)
         finally:
             cap.release()
@@ -59,6 +62,7 @@ class CameraWorker:
         sample_fps: float = 2.0,
         conf_threshold: float = 0.35,
         alarm_duration_sec: int = 5,
+        model_lock: Optional[threading.Lock] = None,
         on_alert: Optional[Callable[[AlertEventSchema], None]] = None,
     ) -> None:
         """Initialize a camera worker for a single USB or IP video stream."""
@@ -67,8 +71,10 @@ class CameraWorker:
         self.source = source
         self.source_str = str(source)
         self.source_type = "usb" if isinstance(source, int) else "ip"
+        self.is_file_source = isinstance(source, str) and Path(source).is_file()
         self.gate = gate
         self.model = model
+        self.model_lock = model_lock
         self.sample_fps = max(0.5, sample_fps)
         self.conf_threshold = conf_threshold
         self.alarm_duration_sec = alarm_duration_sec
@@ -80,7 +86,12 @@ class CameraWorker:
         self._latest_jpeg: Optional[bytes] = None
         self._running: bool = False
         self._was_active: bool = False
+        self._last_boxes: List[Tuple[Tuple[int, int, int, int], str, Tuple[int, int, int]]] = []
+        self._last_label: str = f"{stream_id} | NO_EVENT hits=0/{gate.n_of_m_window}"
+        self._last_color: Tuple[int, int, int] = (0, 200, 0)
+        self.session_id: str = uuid.uuid4().hex[:8]
 
+        eff_fire, eff_smoke = gate.effective_thresholds()
         self.info = StreamInfoSchema(
             stream_id=stream_id,
             name=name,
@@ -94,10 +105,13 @@ class CameraWorker:
             window_hits=0,
             window_size=gate.n_of_m_window,
             alarm_duration_sec=alarm_duration_sec,
+            effective_fire_threshold=eff_fire,
+            effective_smoke_threshold=eff_smoke,
+            auto_threshold=gate.auto_threshold,
             fps=self.sample_fps,
             inference_latency_ms=0.0,
             last_event=None,
-            video_url=f"/api/v1/streams/{stream_id}/video",
+            video_url=f"/api/v1/streams/{stream_id}/video?session={self.session_id}",
         )
 
     def start(self) -> bool:
@@ -116,11 +130,13 @@ class CameraWorker:
         return True
 
     def stop(self) -> None:
-        """Signal the capture thread to stop and wait briefly for cleanup."""
+        """Signal the capture thread to stop and wait for Windows camera release."""
         self._stop_event.set()
         self._running = False
         if self._thread is not None and self._thread.is_alive():
-            self._thread.join(timeout=2.0)
+            self._thread.join(timeout=4.0)
+        with self._lock:
+            self._latest_jpeg = None
 
     @property
     def is_alive(self) -> bool:
@@ -137,18 +153,72 @@ class CameraWorker:
         with self._lock:
             return self.info.model_copy()
 
+    def reset(self) -> AlertState:
+        """Reset gate state, cached boxes, and UI metadata immediately."""
+        self.gate.reset()
+        eff_fire, eff_smoke = self.gate.effective_thresholds()
+        with self._lock:
+            self._was_active = False
+            self._last_boxes = []
+            self._last_label = f"{self.stream_id} | NO_EVENT hits=0/{self.gate.n_of_m_window}"
+            self._last_color = (0, 200, 0)
+            self.info = self.info.model_copy(
+                update={
+                    "state": AlertState.NO_EVENT,
+                    "alert_active": False,
+                    "active_class": None,
+                    "confidence": 0.0,
+                    "window_hits": 0,
+                    "effective_fire_threshold": eff_fire,
+                    "effective_smoke_threshold": eff_smoke,
+                }
+            )
+            return self.info.state
+
+    def _draw_overlay(self, frame: Any) -> Any:
+        """Draw the latest cached bounding boxes and gate status onto a frame copy."""
+        annotated = frame.copy()
+        for (x1, y1, x2, y2), box_label, color in self._last_boxes:
+            cv2.rectangle(annotated, (x1, y1), (x2, y2), color, 2)
+            cv2.putText(
+                annotated,
+                box_label,
+                (x1, max(20, y1 - 8)),
+                cv2.FONT_HERSHEY_SIMPLEX,
+                0.6,
+                color,
+                2,
+            )
+        cv2.putText(
+            annotated,
+            self._last_label,
+            (12, 30),
+            cv2.FONT_HERSHEY_SIMPLEX,
+            0.75,
+            self._last_color,
+            2,
+        )
+        return annotated
+
     def _run_loop(self, cap: cv2.VideoCapture) -> None:
         """Continuously grab frames, run inference at sample_fps, and update state."""
         frame_idx = 0
         consecutive_failures = 0
         interval_sec = 1.0 / self.sample_fps
+        native_fps = cap.get(cv2.CAP_PROP_FPS) or 25.0
+        file_frame_delay = (1.0 / native_fps) if self.is_file_source and native_fps > 0 else 0.01
         last_infer_ts = 0.0
         start_time = time.perf_counter()
 
         try:
             while not self._stop_event.is_set():
+                loop_start = time.perf_counter()
                 ok, frame = cap.read()
                 if not ok or frame is None:
+                    if self.is_file_source:
+                        # Loop local video files cleanly instead of going OFFLINE at EOF.
+                        cap.set(cv2.CAP_PROP_POS_FRAMES, 0)
+                        continue
                     consecutive_failures += 1
                     if consecutive_failures >= 15:
                         break
@@ -158,15 +228,14 @@ class CameraWorker:
                 consecutive_failures = 0
                 now = time.perf_counter()
 
-                # Run YOLO11s + PersistenceGate at target sample_fps; encode JPEG for display.
+                # Run YOLO11s + PersistenceGate at target sample_fps; reuse cached boxes between ticks.
                 if (now - last_infer_ts) >= interval_sec:
                     last_infer_ts = now
                     ts_sec = now - start_time
-                    annotated = self._process_frame(frame, frame_idx, ts_sec)
+                    self._process_frame(frame, frame_idx, ts_sec)
                     frame_idx += 1
-                else:
-                    annotated = frame
 
+                annotated = self._draw_overlay(frame)
                 ok_enc, buf = cv2.imencode(
                     ".jpg", annotated, [int(cv2.IMWRITE_JPEG_QUALITY), 80]
                 )
@@ -174,31 +243,47 @@ class CameraWorker:
                     with self._lock:
                         self._latest_jpeg = buf.tobytes()
 
-                time.sleep(0.01)
+                elapsed = time.perf_counter() - loop_start
+                sleep_for = max(0.005, file_frame_delay - elapsed)
+                time.sleep(sleep_for)
         finally:
             cap.release()
+            # Brief pause lets Windows MediaFoundation release the hardware handle.
+            time.sleep(0.15)
             with self._lock:
                 self._running = False
+                self._latest_jpeg = None
                 self.info = self.info.model_copy(update={"status": "OFFLINE"})
 
-    def _process_frame(self, frame: Any, frame_idx: int, ts_sec: float) -> Any:
-        """Run YOLO11s prediction (if loaded) and update the N-of-M PersistenceGate."""
+    def _process_frame(self, frame: Any, frame_idx: int, ts_sec: float) -> None:
+        """Run YOLO11s prediction (thread-safe) and update the N-of-M PersistenceGate."""
         t0 = time.perf_counter()
         fire_score = 0.0
         smoke_score = 0.0
-        annotated = frame
+        boxes: List[Tuple[Tuple[int, int, int, int], str, Tuple[int, int, int]]] = []
 
         if self.model is not None:
-            result = self.model.predict(
-                frame,
-                conf=self.conf_threshold,
-                imgsz=640,
-                verbose=False,
-            )[0]
-            annotated = result.plot()
+            if self.model_lock is not None:
+                with self.model_lock:
+                    result = self.model.predict(
+                        frame,
+                        conf=self.conf_threshold,
+                        imgsz=640,
+                        verbose=False,
+                    )[0]
+            else:
+                result = self.model.predict(
+                    frame,
+                    conf=self.conf_threshold,
+                    imgsz=640,
+                    verbose=False,
+                )[0]
             for box in result.boxes:
                 cls_name = str(result.names[int(box.cls)]).lower()
                 conf = float(box.conf)
+                x1, y1, x2, y2 = [int(v) for v in box.xyxy[0].tolist()]
+                color = (0, 0, 255) if cls_name == "fire" else (0, 165, 255)
+                boxes.append(((x1, y1, x2, y2), f"{cls_name} {conf:.2f}", color))
                 if cls_name == "fire":
                     fire_score = max(fire_score, conf)
                 elif cls_name == "smoke":
@@ -218,16 +303,11 @@ class CameraWorker:
         label = f"{self.stream_id} | {decision.state.value.upper()} hits={decision.window_hits}/{self.gate.n_of_m_window}"
         if decision.alert_active:
             label += f" ({decision.confidence:.2f})"
-        color = (0, 0, 255) if decision.alert_active else (0, 200, 0)
-        cv2.putText(
-            annotated,
-            label,
-            (12, 30),
-            cv2.FONT_HERSHEY_SIMPLEX,
-            0.75,
-            color,
-            2,
-        )
+        status_color = (0, 0, 255) if decision.alert_active else (0, 200, 0)
+
+        self._last_boxes = boxes
+        self._last_label = label
+        self._last_color = status_color
 
         event_time = self.info.last_event
         if decision.alert_active and not self._was_active:
@@ -247,6 +327,7 @@ class CameraWorker:
                 )
         self._was_active = decision.alert_active
 
+        eff_fire, eff_smoke = self.gate.effective_thresholds()
         with self._lock:
             self.info = self.info.model_copy(
                 update={
@@ -256,8 +337,11 @@ class CameraWorker:
                     "active_class": decision.active_class,
                     "confidence": round(decision.confidence, 4),
                     "window_hits": decision.window_hits,
+                    "effective_fire_threshold": eff_fire,
+                    "effective_smoke_threshold": eff_smoke,
+                    "auto_threshold": self.gate.auto_threshold,
                     "inference_latency_ms": latency_ms,
                     "last_event": event_time,
                 }
             )
-        return annotated
+        return

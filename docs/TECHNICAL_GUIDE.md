@@ -139,7 +139,7 @@ cctv-fire-vision/
 | `backend/api/schemas.py` | Pydantic v2 DTOs: `SpatialDetectionSchema`, `TemporalScoresSchema`, `PhysicsSchema`, `DecisionSchema`, `WindowInferenceRequest`, `WindowInferenceResponse`, `AlertEventSchema`, `MetricsSummaryResponse`, `HealthResponse`, `ResetStreamResponse`. |
 | `backend/api/stream_manager.py` | `StreamManager` — loads `shared/configs/config.yaml`, resolves `mock` vs `live` mode, isolates one `PersistenceGate` per `stream_id`, runs `infer_window()`, stores alerts (`get_alerts()`), and serves `get_metrics_summary()`. |
 | `backend/decision/state.py` | `AlertState` (`SMOKE`, `FIRE`, `UNCERTAIN`, `NO_EVENT`), `FrameEvidence`, and `GateDecision` dataclasses. |
-| `backend/decision/persistence_gate.py` | `PersistenceGate` (3-of-5 FIFO windowing, hysteresis, cooldown, optional physics agreement) + Phase 2 stubs `gate(..., sigma=None)` and `calibrate(logits, temperature=None)`. |
+| `backend/decision/persistence_gate.py` | `PersistenceGate` (3-of-5 FIFO windowing counted per class and requiring overlapping boxes, fire reported over smoke, hysteresis, cooldown, optional physics agreement, `from_config()`) + Phase 2 stubs `gate(..., sigma=None)` and `calibrate(logits, temperature=None)`. |
 
 ### 3.2 `model/` (ML Pipeline, Physics, Eval & Deployment)
 

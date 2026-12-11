@@ -19,8 +19,8 @@ data:
   window_size: 8          # T=8 frames per sliding window
   window_stride: 2        # stride in frames between windows
   classes:
-    0: "fire"
-    1: "smoke"
+    0: "smoke"            # same order as the D-Fire labels and models/best.pt
+    1: "fire"
 
 spatial_detector:
   model_name: "yolo11s.pt"
@@ -55,7 +55,8 @@ decision_gate:
   min_smoke_threshold: 0.35
   n_of_m_required: 3      # N=3 positive windows required
   n_of_m_window: 5        # out of M=5 consecutive windows
-  cooldown_frames: 6
+  cooldown_frames: 4      # extra frames an alert holds after hits drop below N
+  min_box_iou: 0.10       # box overlap needed to count as "the same place"
   hysteresis_delta: 0.10
   require_physics_agreement: false
   # Phase 2 reserved calibration & uncertainty parameters (unused in Phase 1)

@@ -19,8 +19,8 @@ data:
   window_size: 8          # T=8 frames per sliding window
   window_stride: 2        # stride in frames between windows
   classes:
-    0: "fire"
-    1: "smoke"
+    0: "smoke"            # same order as the D-Fire labels and models/best.pt
+    1: "fire"
 
 spatial_detector:
   model_name: "yolo11s.pt"

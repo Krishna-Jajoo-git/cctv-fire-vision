@@ -36,7 +36,8 @@ cctv-fire-vision/
 │   │   └── spatial_detector.py
 │   ├── eval/
 │   │   ├── __init__.py
-│   │   └── metrics.py
+│   │   ├── metrics.py
+│   │   └── video_eval.py
 │   ├── physics/
 │   │   ├── __init__.py
 │   │   └── optical_flow.py
@@ -69,7 +70,8 @@ cctv-fire-vision/
 │   └── contracts/
 │       └── openapi.json
 ├── scripts/
-│   └── detect_video.py
+│   ├── detect_video.py
+│   └── eval_videos.py
 ├── data/
 │   ├── raw/.gitkeep
 │   ├── processed/.gitkeep
@@ -93,7 +95,8 @@ cctv-fire-vision/
 │   ├── __init__.py
 │   ├── test_api.py
 │   ├── test_gate.py
-│   └── test_metrics.py
+│   ├── test_metrics.py
+│   └── test_video_eval.py
 ├── .dockerignore
 ├── .gitignore
 ├── AGENTS.md
@@ -173,6 +176,9 @@ cctv-fire-vision/
 | `tests/test_api.py` | FastAPI REST & WebSocket integration tests (`TestBackendAPI`). |
 | `tests/test_gate.py` | `PersistenceGate`, 4-state enum, and Phase 2 stub unit tests (`TestPersistenceGate`). |
 | `tests/test_metrics.py` | Binary metrics, TTD, FAH, Poisson CI, and ECE stub unit tests (`TestMetrics`). |
+| `model/eval/video_eval.py` | Video-level scoring: `load_labels()`, `score_video()` under three rules (single frame, gate with fixed and with auto thresholds), `summarise()`. |
+| `scripts/eval_videos.py` | CLI that runs the detector over labelled videos, prints the comparison, saves `outputs/video_eval.json`, and with `--publish` writes `outputs/eval_summary.json` for the dashboard. |
+| `tests/test_video_eval.py` | Unit tests for video-level scoring with hand-made detections (`TestVideoEval`). |
 | `AGENTS.md` | Rules for AI coding agents (no auto-commits, mandatory docstrings/comments, keep `TECHNICAL_GUIDE.md` updated). |
 | `README.md` | Project overview, setup instructions, Docker commands, and Phase 1/2 summary. |
 | `dataset.md` | Dataset acquisition, composition, and preparation notes. |

@@ -185,12 +185,19 @@ def list_alerts(
 @router.get(
     "/api/v1/metrics/summary",
     response_model=MetricsSummaryResponse,
+    responses={404: {"description": "No evaluation has been run yet"}},
     tags=["metrics"],
 )
 def metrics_summary(request: Request) -> MetricsSummaryResponse:
-    """Return evaluation metrics, FAH 95% Poisson CI, and latency summary."""
+    """Return evaluation metrics, FAH 95% Poisson CI, and latency summary.
+
+    Responds 404 when no evaluation results exist, so no figure is made up.
+    """
     manager = _get_manager(request)
-    return manager.get_metrics_summary()
+    summary = manager.get_metrics_summary()
+    if summary is None:
+        raise HTTPException(status_code=404, detail="No evaluation has been run yet")
+    return summary
 
 
 @router.post(

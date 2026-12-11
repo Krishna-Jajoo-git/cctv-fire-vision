@@ -34,18 +34,18 @@ All 17 project tests pass, but several parts behave wrongly in ways the tests do
 
 Do these first, because later results depend on them.
 
-- [ ] Load the model from `models/best.pt` or the configured path, so the API stops starting in mock mode
+- [x] Load the model from `models/best.pt` or the configured path, so the API stops starting in mock mode
 - [ ] Stop auto-adjusting thresholds delaying slowly growing smoke, or turn them off
-- [ ] Make class numbers match the trained model (0 = smoke, 1 = fire) in config, schemas and guides
-- [ ] Require repeated detections of the same class in overlapping places before alerting
-- [ ] Shorten how long an alert stays on after detections stop, and set it in seconds
-- [ ] Treat alerts before smoke onset as false alarms in the time-to-detection calculation
-- [ ] Use one set of thresholds and frame rate, read from `config.yaml`, in both the API and the command-line script
-- [ ] Stop the metrics endpoint reporting 0 false alarms over 10 hours when nothing has been measured
-- [ ] Remove the made-up boxes and motion values from the inference endpoint, or limit it to testing
+- [x] Make class numbers match the trained model (0 = smoke, 1 = fire) in config, schemas and guides
+- [x] Require repeated detections of the same class in overlapping places before alerting
+- [ ] Shorten how long an alert stays on after detections stop, and set it in seconds (shortened from 6 to 4 hold frames; still set in frames)
+- [x] Treat alerts before smoke onset as false alarms in the time-to-detection calculation
+- [x] Use one set of thresholds and frame rate, read from `config.yaml`, in both the API and the command-line script
+- [x] Stop the metrics endpoint reporting 0 false alarms over 10 hours when nothing has been measured
+- [x] Remove the made-up boxes and motion values from the inference endpoint, or limit it to testing
 - [ ] Add a login or key to the API, including the settings endpoint, and hide camera passwords in stream listings
-- [ ] Record one alert per event in the inference endpoint, not one per window
-- [ ] Copy or mount the model in Docker
+- [x] Record one alert per event in the inference endpoint, not one per window
+- [x] Copy or mount the model in Docker (mounted in `docker-compose.yml`; container not yet built or run)
 - [ ] Share `best.pt` with the team (git ignores it) and record how it was trained
 
 ## Missing features

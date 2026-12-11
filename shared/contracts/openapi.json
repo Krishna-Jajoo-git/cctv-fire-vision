@@ -386,7 +386,7 @@
           "metrics"
         ],
         "summary": "Metrics Summary",
-        "description": "Return evaluation metrics, FAH 95% Poisson CI, and latency summary.",
+        "description": "Return evaluation metrics, FAH 95% Poisson CI, and latency summary.\n\nResponds 404 when no evaluation results exist, so no figure is made up.",
         "operationId": "metrics_summary_api_v1_metrics_summary_get",
         "responses": {
           "200": {
@@ -398,6 +398,9 @@
                 }
               }
             }
+          },
+          "404": {
+            "description": "No evaluation has been run yet"
           }
         }
       }
@@ -1338,7 +1341,14 @@
             "$ref": "#/components/schemas/TemporalScoresSchema"
           },
           "physics": {
-            "$ref": "#/components/schemas/PhysicsSchema"
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PhysicsSchema"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "decision": {
             "$ref": "#/components/schemas/DecisionSchema"
@@ -1353,7 +1363,6 @@
           "inference_latency_ms",
           "spatial_detections",
           "temporal_scores",
-          "physics",
           "decision"
         ],
         "title": "WindowInferenceResponse",

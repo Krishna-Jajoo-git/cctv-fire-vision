@@ -1,6 +1,7 @@
 """Per-stream PersistenceGate management, config loading, and mock/live inference."""
 
 import json
+import logging
 import os
 import threading
 import time
@@ -27,6 +28,8 @@ from backend.api.schemas import (
 from backend.decision.persistence_gate import PersistenceGate
 from backend.decision.state import AlertState, FrameEvidence
 from model.eval.metrics import compute_fah_poisson_ci, compute_false_alarm_rate_per_hour
+
+logger = logging.getLogger(__name__)
 
 
 def _load_yaml_config(config_path: Path) -> Dict[str, Any]:
@@ -73,16 +76,35 @@ class StreamManager:
         )
 
     def _load_yolo_model(self) -> Any:
-        """Load trained YOLO11s weights if available on disk."""
+        """Load the first trained YOLO11s checkpoint found on disk.
+
+        Search order: ``spatial_detector.weights_path`` from the config, then
+        ``<output_dir>/weights/yolo11s_fire_smoke.pt``, then ``models/best.pt``.
+
+        Returns:
+            The loaded Ultralytics model, or None (mock mode) if no checkpoint
+            exists or loading fails.
+        """
         output_dir = Path(self.paths_cfg.get("output_dir", "outputs"))
-        yolo_ckpt = output_dir / "weights" / "yolo11s_fire_smoke.pt"
-        if not yolo_ckpt.exists():
+        candidates = [
+            output_dir / "weights" / "yolo11s_fire_smoke.pt",
+            Path("models/best.pt"),
+        ]
+        configured = self.spatial_cfg.get("weights_path")
+        if configured:
+            candidates.insert(0, Path(configured))
+
+        yolo_ckpt = next((path for path in candidates if path.is_file()), None)
+        if yolo_ckpt is None:
+            logger.warning("No YOLO weights found; running in mock mode.")
             return None
         try:
             from ultralytics import YOLO
 
             return YOLO(str(yolo_ckpt))
         except Exception:
+            # Keep the API up, but make the failed load visible in the logs.
+            logger.exception("Could not load %s; running in mock mode.", yolo_ckpt)
             return None
 
     def _resolve_alarm_duration(self) -> int:
@@ -304,7 +326,7 @@ class StreamManager:
         if fire_score >= float(self.gate_cfg.get("fire_threshold", 0.55)):
             detections.append(
                 SpatialDetectionSchema(
-                    class_id=0,
+                    class_id=1,
                     class_name="fire",
                     confidence=round(fire_score, 4),
                     bbox_xyxy=(180.0, 160.0, 290.0, 280.0),
@@ -313,7 +335,7 @@ class StreamManager:
         if smoke_score >= float(self.gate_cfg.get("smoke_threshold", 0.50)):
             detections.append(
                 SpatialDetectionSchema(
-                    class_id=1,
+                    class_id=0,
                     class_name="smoke",
                     confidence=round(smoke_score, 4),
                     bbox_xyxy=(210.5, 145.0, 312.0, 268.4),

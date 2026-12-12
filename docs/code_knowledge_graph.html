@@ -1,0 +1,589 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>CCTV Fire Vision — Interactive Function Flowchart</title>
+  <style>
+    :root {
+      --bg: #07111f;
+      --panel: #0e1a2b;
+      --panel-2: #14243b;
+      --border: #243957;
+      --text: #e2ecf8;
+      --muted: #8ea4c2;
+      --cyan: #38bdf8;
+      --emerald: #10b981;
+      --amber: #f59e0b;
+      --red: #ef4444;
+      --purple: #a78bfa;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      height: 100vh;
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+    }
+    header {
+      padding: 12px 20px;
+      background: var(--panel);
+      border-bottom: 1px solid var(--border);
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+    }
+    .brand { display: flex; align-items: center; gap: 10px; }
+    .badge {
+      background: linear-gradient(135deg, #38bdf8, #a78bfa);
+      color: #041322;
+      font-weight: 800;
+      font-size: 11px;
+      padding: 5px 9px;
+      border-radius: 6px;
+    }
+    .title { font-size: 16px; font-weight: 700; }
+    .subtitle { font-size: 12px; color: var(--muted); }
+    .controls { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+    .btn {
+      border: 1px solid var(--border);
+      background: var(--panel-2);
+      color: var(--text);
+      padding: 6px 11px;
+      border-radius: 7px;
+      font-size: 12px;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    .btn:hover { border-color: var(--cyan); }
+    .btn.active { background: var(--cyan); color: #041322; border-color: var(--cyan); }
+    .btn.fire.active { background: var(--red); color: #fff; border-color: var(--red); }
+    .btn.smoke.active { background: var(--amber); color: #1f1300; border-color: var(--amber); }
+    .btn.normal.active { background: var(--emerald); color: #032219; border-color: var(--emerald); }
+
+    .toolbar {
+      padding: 8px 20px;
+      background: #0a1526;
+      border-bottom: 1px solid var(--border);
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      gap: 10px;
+      font-size: 12px;
+      align-items: center;
+    }
+    .legend { display: flex; gap: 14px; color: var(--muted); font-size: 11px; flex-wrap: wrap; }
+    .dot { width: 9px; height: 9px; border-radius: 50%; display: inline-block; margin-right: 4px; }
+    .banner { font-family: ui-monospace, Menlo, monospace; color: var(--cyan); font-size: 12px; }
+
+    .workspace {
+      flex: 1;
+      display: flex;
+      min-height: 0;
+    }
+    .canvas-wrap {
+      flex: 1;
+      overflow: auto;
+      padding: 20px;
+      background-image: radial-gradient(circle at 1px 1px, rgba(148, 163, 184, 0.14) 1px, transparent 0);
+      background-size: 26px 26px;
+    }
+    svg#chart {
+      width: 1180px;
+      height: 820px;
+      display: block;
+      margin: 0 auto;
+    }
+    .edge {
+      fill: none;
+      stroke: #2c466b;
+      stroke-width: 2.2;
+      transition: stroke 0.25s, stroke-width 0.25s, opacity 0.25s;
+    }
+    .edge.active-normal { stroke: var(--emerald); stroke-width: 3; }
+    .edge.active-fire { stroke: var(--red); stroke-width: 3.2; }
+    .edge.active-smoke { stroke: var(--amber); stroke-width: 3; }
+    .edge.active-err { stroke: var(--purple); stroke-width: 3; stroke-dasharray: 6 4; }
+    .edge.dim { opacity: 0.2; }
+
+    .edge-label {
+      font-family: ui-monospace, Menlo, monospace;
+      font-size: 10.5px;
+      fill: #94a3b8;
+      font-weight: 700;
+    }
+    .edge-label.active { fill: #ffffff; }
+
+    .packet { fill: var(--cyan); filter: drop-shadow(0 0 6px var(--cyan)); }
+    .packet.fire { fill: var(--red); filter: drop-shadow(0 0 8px var(--red)); }
+    .packet.smoke { fill: var(--amber); filter: drop-shadow(0 0 8px var(--amber)); }
+    .packet.normal { fill: var(--emerald); filter: drop-shadow(0 0 6px var(--emerald)); }
+    .packet.err { fill: var(--purple); filter: drop-shadow(0 0 6px var(--purple)); }
+
+    .fnode { cursor: pointer; transition: opacity 0.2s; }
+    .fnode:hover .shape { stroke: var(--cyan); stroke-width: 2.4; }
+    .fnode.selected .shape { stroke: #ffffff; stroke-width: 2.8; }
+    .fnode.dim { opacity: 0.25; }
+
+    .inspector {
+      width: 400px;
+      background: var(--panel);
+      border-left: 1px solid var(--border);
+      padding: 18px;
+      overflow-y: auto;
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+    }
+    .tag {
+      font-size: 10px;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.06em;
+      padding: 3px 8px;
+      border-radius: 999px;
+      width: fit-content;
+      background: var(--panel-2);
+      border: 1px solid var(--border);
+      color: var(--cyan);
+    }
+    .insp-title { margin: 0; font-size: 17px; font-weight: 700; font-family: ui-monospace, Menlo, monospace; }
+    .insp-file { font-family: ui-monospace, Menlo, monospace; font-size: 11px; color: var(--amber); }
+    .box {
+      background: var(--panel-2);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 10px 12px;
+      font-size: 12.5px;
+      line-height: 1.5;
+    }
+    .box h4 {
+      margin: 0 0 6px 0;
+      font-size: 11px;
+      text-transform: uppercase;
+      letter-spacing: 0.05em;
+      color: var(--muted);
+    }
+    .cond-box { border-left: 3px solid var(--amber); }
+    .in-box { border-left: 3px solid var(--cyan); }
+    .out-box { border-left: 3px solid var(--emerald); }
+    pre {
+      margin: 0;
+      white-space: pre-wrap;
+      font-family: ui-monospace, Menlo, monospace;
+      font-size: 11px;
+      color: #cbd5e1;
+      background: #07111f;
+      padding: 8px;
+      border-radius: 6px;
+      border: 1px solid var(--border);
+    }
+    @media (max-width: 1050px) {
+      .workspace { flex-direction: column; }
+      .inspector { width: 100%; height: 300px; border-left: none; border-top: 1px solid var(--border); }
+    }
+  </style>
+</head>
+<body>
+  <header>
+    <div class="brand">
+      <span class="badge">FLOWCHART</span>
+      <div>
+        <div class="title">CCTV Fire Vision — Function Execution Flowchart</div>
+        <div class="subtitle">Click any function or decision diamond to inspect Entry Conditions, Input Data, Logic, and Exit Data</div>
+      </div>
+    </div>
+    <div class="controls">
+      <span style="font-size:11px;color:var(--muted);font-weight:600;">TRACE CONDITION:</span>
+      <button class="btn fire active" onclick="setScenario('fire', this)">Fire Detected (0.79)</button>
+      <button class="btn smoke" onclick="setScenario('smoke', this)">Faint Smoke (0.42)</button>
+      <button class="btn normal" onclick="setScenario('normal', this)">Normal Frame (0.08)</button>
+      <button class="btn" onclick="setScenario('disconnect', this)">Camera Offline / EOF</button>
+    </div>
+  </header>
+
+  <div class="toolbar">
+    <div class="legend">
+      <span><i class="dot" style="background:var(--cyan)"></i>Process / Function</span>
+      <span><i class="dot" style="background:var(--amber)"></i>Decision Branch (if / else)</span>
+      <span><i class="dot" style="background:var(--emerald)"></i>Output / UI / Alert</span>
+    </div>
+    <div class="banner" id="banner">
+      Path: Open Camera → 2 FPS Tick → YOLO11s (0.79) → 3-of-5 Confirmed → FIRE Alert + 5s Siren
+    </div>
+  </div>
+
+  <div class="workspace">
+    <div class="canvas-wrap">
+      <svg id="chart" viewBox="0 0 1180 820" xmlns="http://www.w3.org/2000/svg">
+        <defs>
+          <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+            <path d="M 0 1 L 10 5 L 0 9 z" fill="#52729e" />
+          </marker>
+        </defs>
+        <g id="edges"></g>
+        <g id="packets"></g>
+        <g id="nodes"></g>
+      </svg>
+    </div>
+
+    <aside class="inspector">
+      <span class="tag" id="inspKind">FUNCTION</span>
+      <h2 class="insp-title" id="inspName">CameraWorker._process_frame</h2>
+      <div class="insp-file" id="inspFile">backend/api/camera_worker.py</div>
+
+      <div class="box cond-box">
+        <h4>1. Condition to Receive Data (When Called)</h4>
+        <div id="inspCond"></div>
+      </div>
+
+      <div class="box in-box">
+        <h4>2. Data Entering Function</h4>
+        <pre id="inspIn"></pre>
+      </div>
+
+      <div class="box">
+        <h4>3. Inside Function (Transformation / Branch)</h4>
+        <div id="inspLogic"></div>
+      </div>
+
+      <div class="box out-box">
+        <h4>4. Data Leaving Function (Output &amp; Next Step)</h4>
+        <pre id="inspOut"></pre>
+      </div>
+    </aside>
+  </div>
+
+  <script>
+    const NODES = [
+      {
+        id: 'start_cam', shape: 'rect', x: 40, y: 40, w: 220, h: 74, kind: 'process',
+        name: 'StreamManager.connect_stream()',
+        file: 'backend/api/stream_manager.py',
+        cond: 'Called at startup (scan_and_sync_usb_cameras), on POST /api/v1/streams/scan, or POST /api/v1/streams/connect.',
+        inData: 'source: "0" | "1" | "http://ip:8080/video" | "rtsp://..." | ".mp4"\nname: Optional[str]',
+        logic: 'Deduplicates active sources, assigns lowest CAM-XX ID, creates isolated PersistenceGate from shared/configs/config.yaml, and calls CameraWorker.start().',
+        outData: 'Returns StreamInfoSchema (status="LIVE", video_url="/api/v1/streams/CAM-01/video?session=...")\nLaunches background thread -> _run_loop()'
+      },
+      {
+        id: 'cap_read', shape: 'rect', x: 330, y: 40, w: 230, h: 74, kind: 'process',
+        name: 'CameraWorker._run_loop()',
+        file: 'backend/api/camera_worker.py',
+        cond: 'Runs continuously while not _stop_event.is_set() after _open_capture(source) succeeds.',
+        inData: 'cap: cv2.VideoCapture (DirectShow / MediaFoundation / FFMPEG)',
+        logic: 'Calls cap.read() every loop iteration (paced to native_fps for .mp4 files). Checks if frame is valid and if elapsed time >= 1 / sample_fps (0.5s).',
+        outData: 'Passes (ok: bool, frame: ndarray[H,W,3]) to frame-validity check.'
+      },
+      {
+        id: 'dec_ok', shape: 'diamond', x: 640, y: 27, w: 180, h: 100, kind: 'decision',
+        name: 'ok && frame != None?',
+        file: 'backend/api/camera_worker.py',
+        cond: 'Evaluated on every cap.read() return inside _run_loop().',
+        inData: 'ok: bool, frame: Optional[np.ndarray], is_file_source: bool',
+        logic: 'If True -> reset consecutive_failures=0 and proceed. If False & is_file_source -> seek frame 0 (loop). If False >= 15 times on live cam -> break loop.',
+        outData: 'TRUE -> 2 FPS inference timer check\nFALSE -> Rewind MP4 or stop() & set status="OFFLINE"'
+      },
+      {
+        id: 'offline', shape: 'rect', x: 900, y: 40, w: 230, h: 74, kind: 'output',
+        name: 'CameraWorker.stop() / OFFLINE',
+        file: 'backend/api/camera_worker.py',
+        cond: 'Triggered when cap.read() fails 15 consecutive times OR DELETE /api/v1/streams/{id} is called.',
+        inData: '_stop_event.set() / consecutive_failures >= 15',
+        logic: 'Calls cap.release(), sleeps 150ms for Windows handle release, clears _latest_jpeg = None, and marks info.status = "OFFLINE" so StreamManager prunes it.',
+        outData: 'Stream removed from GET /api/v1/streams -> UI removes camera card.'
+      },
+      {
+        id: 'dec_fps', shape: 'diamond', x: 640, y: 185, w: 180, h: 100, kind: 'decision',
+        name: 'dt >= 0.5s (2 FPS)?',
+        file: 'backend/api/camera_worker.py',
+        cond: 'Evaluated whenever a valid BGR frame is read.',
+        inData: 'now - last_infer_ts >= (1.0 / sample_fps)  [0.5s]',
+        logic: 'Decides whether to run heavy YOLO11s inference on this frame or skip inference and just redraw cached boxes for smooth MJPEG video.',
+        outData: 'TRUE -> _process_frame(frame, frame_idx, ts_sec)\nFALSE -> _draw_overlay(frame) directly'
+      },
+      {
+        id: 'yolo', shape: 'rect', x: 320, y: 198, w: 240, h: 74, kind: 'process',
+        name: 'CameraWorker._process_frame()',
+        file: 'backend/api/camera_worker.py',
+        cond: 'Called only at 2 FPS ticks (every 0.5s) when dt >= interval_sec.',
+        inData: 'frame: ndarray(H,W,3), frame_idx: int, ts_sec: float',
+        logic: 'Acquires _model_lock, runs YOLO11s(frame, conf=0.25, imgsz=640), extracts max fire_score, max smoke_score, and bounding boxes [(x1,y1,x2,y2), label, color].',
+        outData: 'Updates _last_boxes & sends FrameEvidence(frame_idx, ts_sec, fire_score, smoke_score) -> PersistenceGate.update()'
+      },
+      {
+        id: 'draw_mjpeg', shape: 'rect', x: 900, y: 198, w: 230, h: 74, kind: 'output',
+        name: '_draw_overlay() → MJPEG',
+        file: 'backend/api/camera_worker.py + routes.py',
+        cond: 'Runs on EVERY frame (both inference ticks and non-inference frames).',
+        inData: 'frame: ndarray(H,W,3) + cached _last_boxes & _last_label',
+        logic: 'Draws cached boxes + gate label on frame copy, encodes JPEG (quality=80), stores _latest_jpeg. stream_video_mjpeg() yields multipart JPEG frames.',
+        outData: 'HTTP 200 multipart/x-mixed-replace -> <img src="/api/v1/streams/CAM-01/video?session=..."> in React UI'
+      },
+      {
+        id: 'eff_thr', shape: 'rect', x: 320, y: 340, w: 240, h: 76, kind: 'process',
+        name: 'PersistenceGate.effective_thresholds()',
+        file: 'backend/decision/persistence_gate.py',
+        cond: 'Called inside PersistenceGate._evaluate_frame_hit() on every FrameEvidence.',
+        inData: 'auto_threshold: bool, _ambient_fire (len<=30), _ambient_smoke (len<=30)',
+        logic: 'If auto_threshold=False, returns static (0.55, 0.50). If True, computes min_thr + avg_ambient * 1.5 (clamped [0.35, 0.70]).',
+        outData: 'Returns (eff_fire, eff_smoke) -> used to test fire_hit / smoke_hit.'
+      },
+      {
+        id: 'dec_hit', shape: 'diamond', x: 640, y: 328, w: 180, h: 100, kind: 'decision',
+        name: 'score >= eff_thr?',
+        file: 'backend/decision/persistence_gate.py',
+        cond: 'Evaluated in PersistenceGate.update(evidence) after subtracting hysteresis_delta (0.10) if already alerting.',
+        inData: 'fire_score, smoke_score vs (eff_fire - offset, eff_smoke - offset)',
+        logic: 'Appends "fire", "smoke", or None to M=5 FIFO _history deque. Non-hits also append scores to _ambient_fire/_ambient_smoke.',
+        outData: 'HIT -> window_hits increments (e.g. 3/5)\nMISS -> window_hits drops or cooldown decrements'
+      },
+      {
+        id: 'dec_nofm', shape: 'diamond', x: 640, y: 485, w: 180, h: 100, kind: 'decision',
+        name: 'window_hits >= 3/5?',
+        file: 'backend/decision/persistence_gate.py',
+        cond: 'Evaluated immediately after updating _history (maxlen=5).',
+        inData: 'window_hits: int (0..5), n_of_m_required: 3, cooldown_remaining: int',
+        logic: 'If hits >= 3 -> dominant class wins -> AlertState.FIRE or SMOKE (alert_active=True). Else if cooldown > 0 -> stay active & decrement; else -> NO_EVENT.',
+        outData: 'Returns GateDecision(state, alert_active, active_class, confidence, window_hits, reason)'
+      },
+      {
+        id: 'ui_normal', shape: 'rect', x: 900, y: 498, w: 230, h: 74, kind: 'output',
+        name: 'UI Update: NO_EVENT',
+        file: 'frontend/my-app/src/App.tsx',
+        cond: 'Reached when hits < 3 and cooldown_remaining == 0.',
+        inData: 'GET /api/v1/streams -> state="no_event", alert_active=false',
+        logic: 'App.tsx polls every 1.5s, renders green NO_EVENT pill and window_hits bars without ringing alarm.',
+        outData: 'Green status badge on camera card.'
+      },
+      {
+        id: 'alert_edge', shape: 'diamond', x: 350, y: 635, w: 180, h: 100, kind: 'decision',
+        name: 'alert_active & !was?',
+        file: 'backend/api/camera_worker.py',
+        cond: 'Checked after PersistenceGate.update() returns GateDecision.',
+        inData: 'decision.alert_active (bool) vs self._was_active (previous tick bool)',
+        logic: 'Rising-edge detector: fires alert event & mobile webhook ONLY once when alert transitions False -> True (not on every subsequent frame).',
+        outData: 'TRUE -> StreamManager._record_alert()\nFALSE -> Only updates StreamInfoSchema'
+      },
+      {
+        id: 'webhook', shape: 'rect', x: 640, y: 648, w: 230, h: 74, kind: 'output',
+        name: '_dispatch_alarm_webhook()',
+        file: 'backend/api/stream_manager.py',
+        cond: 'Called by _record_alert() on rising edge when webhook_url / ALERT_WEBHOOK_URL is set.',
+        inData: 'AlertEventSchema(stream_id, state, confidence, alarm_duration_sec=5|120)',
+        logic: 'Appends alert to self.alerts (served by GET /api/v1/alerts) and spawns daemon thread sending HTTP POST (Priority: urgent) to ntfy/mobile.',
+        outData: 'Mobile phone push alert + Alert added to Incident Triage queue.'
+      },
+      {
+        id: 'ui_alarm', shape: 'rect', x: 920, y: 648, w: 220, h: 74, kind: 'output',
+        name: 'UI: Alert + 5s/120s Siren',
+        file: 'frontend/my-app/src/App.tsx',
+        cond: 'Triggered in pollBackend() when cam.alert_active flips False -> True.',
+        inData: 'StreamInfoSchema(alert_active=true, alarm_duration_sec=5|120)',
+        logic: 'Highlights camera border red/amber, updates Incident Triage badge, and triggers Web Audio sawtooth siren for alarm_duration_sec.',
+        outData: 'Audible 5s/120s alarm + Silence Alarm button.'
+      }
+    ];
+
+    const EDGES = [
+      { id: 'f1', from: 'start_cam', to: 'cap_read', label: 'spawn thread' },
+      { id: 'f2', from: 'cap_read', to: 'dec_ok', label: 'frame' },
+      { id: 'f3', from: 'dec_ok', to: 'offline', label: 'FALSE (15x)' },
+      { id: 'f4', from: 'dec_ok', to: 'dec_fps', label: 'TRUE' },
+      { id: 'f5', from: 'dec_fps', to: 'draw_mjpeg', label: 'FALSE (redraw)' },
+      { id: 'f6', from: 'dec_fps', to: 'yolo', label: 'TRUE (0.5s)' },
+      { id: 'f7', from: 'yolo', to: 'draw_mjpeg', label: 'cached boxes' },
+      { id: 'f8', from: 'yolo', to: 'eff_thr', label: 'FrameEvidence' },
+      { id: 'f9', from: 'eff_thr', to: 'dec_hit', label: '(eff_fire, eff_smoke)' },
+      { id: 'f10', from: 'dec_hit', to: 'dec_nofm', label: 'FIFO deque' },
+      { id: 'f11', from: 'dec_nofm', to: 'ui_normal', label: 'NO (< 3/5)' },
+      { id: 'f12', from: 'dec_nofm', to: 'alert_edge', label: 'YES (>= 3/5)' },
+      { id: 'f13', from: 'alert_edge', to: 'webhook', label: 'RISING EDGE' },
+      { id: 'f14', from: 'webhook', to: 'ui_alarm', label: 'alert_active=true' }
+    ];
+
+    const SCENARIOS = {
+      fire: {
+        banner: 'Trace: Fire (0.79 >= 0.35) → 3-of-5 Hits Met → Rising Edge → Mobile Webhook + 5s UI Siren',
+        edges: ['f1', 'f2', 'f4', 'f6', 'f7', 'f8', 'f9', 'f10', 'f12', 'f13', 'f14'],
+        cls: 'fire'
+      },
+      smoke: {
+        banner: 'Trace: Faint Smoke (0.42 >= 0.35) → 3-of-5 Hits Met → SMOKE Alert + 5s UI Siren',
+        edges: ['f1', 'f2', 'f4', 'f6', 'f7', 'f8', 'f9', 'f10', 'f12', 'f13', 'f14'],
+        cls: 'smoke'
+      },
+      normal: {
+        banner: 'Trace: Normal Frame (0.08 < 0.35) → Miss Appended → < 3/5 Hits → UI Stays NO_EVENT',
+        edges: ['f1', 'f2', 'f4', 'f5', 'f6', 'f7', 'f8', 'f9', 'f10', 'f11'],
+        cls: 'normal'
+      },
+      disconnect: {
+        banner: 'Trace: Camera Unplugged / 15 Read Failures → CameraWorker.stop() → Pruned from UI',
+        edges: ['f1', 'f2', 'f3'],
+        cls: 'err'
+      }
+    };
+
+    let currentScenario = 'fire';
+    let selectedId = 'yolo';
+
+    const gEdges = document.getElementById('edges');
+    const gPackets = document.getElementById('packets');
+    const gNodes = document.getElementById('nodes');
+
+    function center(n) { return { x: n.x + n.w / 2, y: n.y + n.h / 2 }; }
+
+    function makePath(a, b) {
+      const p1 = center(a), p2 = center(b);
+      return `M ${p1.x} ${p1.y} L ${p2.x} ${p2.y}`;
+    }
+
+    function fillColor(kind) {
+      if (kind === 'decision') return '#1a233a';
+      if (kind === 'output') return '#0f2726';
+      return '#111e33';
+    }
+    function strokeColor(kind) {
+      if (kind === 'decision') return '#f59e0b';
+      if (kind === 'output') return '#10b981';
+      return '#38bdf8';
+    }
+
+    function render() {
+      gEdges.innerHTML = '';
+      gPackets.innerHTML = '';
+      gNodes.innerHTML = '';
+
+      const scen = SCENARIOS[currentScenario];
+      const map = Object.fromEntries(NODES.map(n => [n.id, n]));
+
+      EDGES.forEach(e => {
+        const a = map[e.from], b = map[e.to];
+        const d = makePath(a, b);
+        const active = scen.edges.includes(e.id);
+
+        const path = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+        path.setAttribute('d', d);
+        path.setAttribute('marker-end', 'url(#arrow)');
+        path.setAttribute('class', `edge ${active ? 'active-' + scen.cls : 'dim'}`);
+        gEdges.appendChild(path);
+
+        const mx = (center(a).x + center(b).x) / 2;
+        const my = (center(a).y + center(b).y) / 2 - 6;
+        const lbl = document.createElementNS('http://www.w3.org/2000/svg', 'text');
+        lbl.setAttribute('x', mx);
+        lbl.setAttribute('y', my);
+        lbl.setAttribute('text-anchor', 'middle');
+        lbl.setAttribute('class', `edge-label ${active ? 'active' : ''}`);
+        lbl.textContent = e.label;
+        gEdges.appendChild(lbl);
+
+        if (active) {
+          const c = document.createElementNS('http://www.w3.org/2000/svg', 'circle');
+          c.setAttribute('r', '4.5');
+          c.setAttribute('class', `packet ${scen.cls}`);
+          const anim = document.createElementNS('http://www.w3.org/2000/svg', 'animateMotion');
+          anim.setAttribute('dur', '1.6s');
+          anim.setAttribute('repeatCount', 'indefinite');
+          anim.setAttribute('path', d);
+          c.appendChild(anim);
+          gPackets.appendChild(c);
+        }
+      });
+
+      NODES.forEach(n => {
+        const g = document.createElementNS('http://www.w3.org/2000/svg', 'g');
+        const activeNode = scen.edges.some(eid => {
+          const e = EDGES.find(x => x.id === eid);
+          return e && (e.from === n.id || e.to === n.id);
+        });
+        g.setAttribute('class', `fnode ${selectedId === n.id ? 'selected' : ''} ${activeNode ? '' : 'dim'}`);
+        g.onclick = () => selectNode(n.id);
+
+        if (n.shape === 'diamond') {
+          const cx = n.x + n.w / 2, cy = n.y + n.h / 2;
+          const poly = document.createElementNS('http://www.w3.org/2000/svg', 'polygon');
+          poly.setAttribute('points', `${cx},${n.y} ${n.x + n.w},${cy} ${cx},${n.y + n.h} ${n.x},${cy}`);
+          poly.setAttribute('fill', fillColor(n.kind));
+          poly.setAttribute('stroke', strokeColor(n.kind));
+          poly.setAttribute('stroke-width', '1.8');
+          poly.setAttribute('class', 'shape');
+          g.appendChild(poly);
+
+          const txt = document.createElementNS('http://www.w3.org/2000/svg', 'text');
+          txt.setAttribute('x', cx);
+          txt.setAttribute('y', cy + 4);
+          txt.setAttribute('text-anchor', 'middle');
+          txt.setAttribute('fill', '#fef3c7');
+          txt.setAttribute('font-size', '11.5');
+          txt.setAttribute('font-weight', '700');
+          txt.textContent = n.name;
+          g.appendChild(txt);
+        } else {
+          const rect = document.createElementNS('http://www.w3.org/2000/svg', 'rect');
+          rect.setAttribute('x', n.x);
+          rect.setAttribute('y', n.y);
+          rect.setAttribute('width', n.w);
+          rect.setAttribute('height', n.h);
+          rect.setAttribute('rx', '10');
+          rect.setAttribute('fill', fillColor(n.kind));
+          rect.setAttribute('stroke', strokeColor(n.kind));
+          rect.setAttribute('stroke-width', '1.6');
+          rect.setAttribute('class', 'shape');
+          g.appendChild(rect);
+
+          const t1 = document.createElementNS('http://www.w3.org/2000/svg', 'text');
+          t1.setAttribute('x', n.x + 12);
+          t1.setAttribute('y', n.y + 28);
+          t1.setAttribute('fill', '#f8fafc');
+          t1.setAttribute('font-size', '12.5');
+          t1.setAttribute('font-weight', '700');
+          t1.setAttribute('font-family', 'ui-monospace, Menlo, monospace');
+          t1.textContent = n.name;
+          g.appendChild(t1);
+
+          const t2 = document.createElementNS('http://www.w3.org/2000/svg', 'text');
+          t2.setAttribute('x', n.x + 12);
+          t2.setAttribute('y', n.y + 50);
+          t2.setAttribute('fill', '#94a3b8');
+          t2.setAttribute('font-size', '10.5');
+          t2.textContent = n.file;
+          g.appendChild(t2);
+        }
+
+        gNodes.appendChild(g);
+      });
+    }
+
+    function selectNode(id) {
+      selectedId = id;
+      const n = NODES.find(x => x.id === id);
+      if (!n) return;
+      document.getElementById('inspKind').textContent = n.kind.toUpperCase();
+      document.getElementById('inspName').textContent = n.name;
+      document.getElementById('inspFile').textContent = n.file;
+      document.getElementById('inspCond').textContent = n.cond;
+      document.getElementById('inspIn').textContent = n.inData;
+      document.getElementById('inspLogic').textContent = n.logic;
+      document.getElementById('inspOut').textContent = n.outData;
+      render();
+    }
+
+    function setScenario(name, btn) {
+      currentScenario = name;
+      document.querySelectorAll('.controls .btn').forEach(b => b.classList.remove('active'));
+      btn.classList.add('active');
+      document.getElementById('banner').textContent = SCENARIOS[name].banner;
+      render();
+    }
+
+    selectNode('yolo');
+  </script>
+</body>
+</html>

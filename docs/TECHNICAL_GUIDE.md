@@ -21,6 +21,7 @@ cctv-fire-vision/
 │   └── decision/
 │       ├── __init__.py
 │       ├── persistence_gate.py
+│       ├── smoke_motion.py
 │       └── state.py
 ├── model/
 │   ├── __init__.py
@@ -77,17 +78,14 @@ cctv-fire-vision/
 │   └── manifests/.gitkeep
 ├── docs/
 │   ├── TECHNICAL_GUIDE.md
+│   ├── PROJECT_CONDITION.md
+│   ├── AIM_FULFILLMENT_STATUS.md
+│   ├── PROBLEMS.md
 │   ├── GLOBAL_PARALLEL_DEV_PLAN.md
 │   ├── BACKEND_FRONTEND_SPEC.md
-│   ├── BACKEND_DEV_PLAN.md
-│   ├── FRONTEND_DEV_PLAN.md
-│   ├── 15_DAY_PLAN.md
-│   ├── DATA_GUIDE.md
-│   ├── FINAL_OUTPUT.md
-│   ├── PIPELINES.md
 │   ├── SYSTEM_DESIGN.md
-│   ├── P1.docx / P1.txt
-│   └── Phase_1_Implementation_Plan_3_Member_Split (1).docx / .txt
+│   ├── data_flow_graph.html
+│   └── code_knowledge_graph.html
 ├── tests/
 │   ├── __init__.py
 │   ├── test_api.py
@@ -139,6 +137,7 @@ cctv-fire-vision/
 | `backend/api/stream_manager.py` | `StreamManager` — loads `shared/configs/config.yaml`, resolves `mock` vs `live` mode, isolates one `PersistenceGate` per `stream_id`, runs `infer_window()`, stores alerts (`get_alerts()`), and serves `get_metrics_summary()`. |
 | `backend/decision/state.py` | `AlertState` (`SMOKE`, `FIRE`, `UNCERTAIN`, `NO_EVENT`), `FrameEvidence`, and `GateDecision` dataclasses. |
 | `backend/decision/persistence_gate.py` | `PersistenceGate` (3-of-5 FIFO windowing, hysteresis, cooldown, optional physics agreement) + Phase 2 stubs `gate(..., sigma=None)` and `calibrate(logits, temperature=None)`. |
+| `backend/decision/smoke_motion.py` | `SmokeMotionCheck` — per-camera ring-normalized `1.5s` pixel-change check filtering static glare on borderline smoke (`< 0.55`) while letting moving/high-confidence smoke through. |
 
 ### 3.2 `model/` (ML Pipeline, Physics, Eval & Deployment)
 
@@ -180,11 +179,15 @@ cctv-fire-vision/
 | `requirements.txt` | Pinned Python dependencies (`torch`, `ultralytics`, `fastapi`, `uvicorn`, `pytest`, etc.). |
 | `.gitignore` / `.dockerignore` | Excludes `.venv/`, caches, weights, and large local data from Git and Docker build contexts. |
 | `docs/TECHNICAL_GUIDE.md` | This guide — complete tree, folder roles, and file-by-file reference. |
+| `docs/PROJECT_CONDITION.md` | Honest snapshot of what currently works live, what is still a stub/untrained, verified test/build results, and active faults. |
+| `docs/AIM_FULFILLMENT_STATUS.md` | Progress tracker mapping each research objective/aim to implemented features and remaining gaps. |
+| `docs/PROBLEMS.md` | Verified fault analysis log (severity, root cause, impact, and proposed fixes awaiting approval). |
+| `docs/data_flow_graph.html` | Self-contained interactive HTML data-flow graph with scenario simulation and node inspector. |
+| `docs/code_knowledge_graph.html` | Interactive HTML code &amp; function knowledge explorer (signatures, inputs/outputs, call chains, and live trace). |
 | `RUN_GUIDE.md` | Step-by-step setup and run guide (root) for Backend, Frontend, CLI/Camera tools, tests, and Docker. |
-| `docs/GLOBAL_PARALLEL_DEV_PLAN.md` | Parallel track ownership, OpenAPI sync workflow, and merge rules. |
+| `docs/GLOBAL_PARALLEL_DEV_PLAN.md` | **Master Planner:** core vision & definitions, track ownership, OpenAPI sync, phased roadmap, and verification gate. |
 | `docs/BACKEND_FRONTEND_SPEC.md` | Canonical model output shapes, FastAPI endpoints, and UI spec. |
-| `docs/BACKEND_DEV_PLAN.md` / `FRONTEND_DEV_PLAN.md` | Track-specific implementation checklists for Backend and Frontend. |
-| `docs/15_DAY_PLAN.md` / `DATA_GUIDE.md` / `PIPELINES.md` / `SYSTEM_DESIGN.md` / `FINAL_OUTPUT.md` | Engineering schedule, data guide, pipeline specs, system design, and final deliverable checklist. |
+| `docs/SYSTEM_DESIGN.md` | Edge-first vs. cloud architecture, storage, and dashboard design. |
 
 ---
 

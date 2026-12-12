@@ -2,7 +2,16 @@
 
 import unittest
 
-from backend.decision import AlertState, FrameEvidence, PersistenceGate, calibrate, gate
+import numpy as np
+
+from backend.decision import (
+    AlertState,
+    FrameEvidence,
+    PersistenceGate,
+    SmokeMotionCheck,
+    calibrate,
+    gate,
+)
 
 
 class TestPersistenceGate(unittest.TestCase):
@@ -142,6 +151,34 @@ class TestPersistenceGate(unittest.TestCase):
             pg.update(FrameEvidence(i, float(i), fire_score=0.20, smoke_score=0.20))
         eff_noisy, _ = pg.effective_thresholds()
         self.assertGreater(eff_noisy, 0.55)
+
+    def test_smoke_motion_rejects_static_glare_and_warmup_allows_moving_smoke(self) -> None:
+        check = SmokeMotionCheck(
+            lookback_s=1.5,
+            min_changed=0.08,
+            noise_floor=6.0,
+            high_conf_bypass=0.55,
+        )
+        base = np.full((120, 120, 3), 80, dtype=np.uint8)
+        box = (40, 40, 80, 80)
+
+        # Warm-up: borderline smoke (<0.55) is held False until lookback history exists
+        check.add(base, 0.0)
+        self.assertFalse(check.is_moving(box, confidence=0.45))
+
+        # High-confidence smoke (>=0.55) bypasses static check even during warm-up
+        self.assertTrue(check.is_moving(box, confidence=0.60))
+
+        # Global brightness shift (+25 across whole frame) with static glare -> still rejected
+        shifted = np.clip(base.astype(np.int16) + 25, 0, 255).astype(np.uint8)
+        check.add(shifted, 1.5)
+        self.assertFalse(check.is_moving(box, confidence=0.45))
+
+        # Localized plume growth inside box -> accepted as moving smoke
+        plume = base.copy()
+        plume[45:75, 45:75] = 170
+        check.add(plume, 3.0)
+        self.assertTrue(check.is_moving(box, confidence=0.45))
 
 
 if __name__ == "__main__":

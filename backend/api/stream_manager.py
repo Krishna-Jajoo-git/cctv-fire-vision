@@ -10,7 +10,8 @@ from typing import Any, Dict, List, Literal, Optional, Set, Union
 
 import yaml
 
-from backend.api.camera_worker import CameraWorker, probe_usb_cameras
+from backend.api.camera_worker import CameraWorker, candidate_sources, probe_usb_cameras
+from backend.decision.smoke_motion import SmokeMotionCheck
 from backend.api.schemas import (
     AlertEventSchema,
     DecisionSchema,
@@ -55,6 +56,8 @@ class StreamManager:
         self.gate_cfg = self.config.get("decision_gate", {})
         self.data_cfg = self.config.get("data", {})
         self.spatial_cfg = self.config.get("spatial_detector", {})
+        self.physics_cfg = self.config.get("physics", {})
+        self.smoke_motion_cfg = self.physics_cfg.get("smoke_motion", {})
         self.alarm_cfg = self.config.get("alarm", {})
         self.paths_cfg = self.config.get("paths", {})
         self.gates: Dict[str, PersistenceGate] = {}
@@ -144,43 +147,69 @@ class StreamManager:
             worker = self.workers.pop(sid)
             worker.stop()
 
+    def _build_smoke_motion(self) -> Optional[SmokeMotionCheck]:
+        """Build a configured SmokeMotionCheck instance if enabled in config."""
+        if not bool(self.smoke_motion_cfg.get("enabled", True)):
+            return None
+        return SmokeMotionCheck(
+            lookback_s=float(self.smoke_motion_cfg.get("lookback_s", 1.5)),
+            min_changed=float(self.smoke_motion_cfg.get("min_changed", 0.08)),
+            noise_floor=float(self.smoke_motion_cfg.get("noise_floor", 6.0)),
+            high_conf_bypass=float(
+                self.smoke_motion_cfg.get("high_conf_bypass", 0.55)
+            ),
+        )
+
+    @staticmethod
+    def _infer_stream_name(parsed_source: Union[int, str], stream_id: str) -> str:
+        """Return a human-readable camera label based on the resolved source."""
+        if isinstance(parsed_source, int):
+            return f"USB Camera {parsed_source}"
+        if Path(parsed_source).is_file():
+            return f"Video ({Path(parsed_source).name})"
+        lower = parsed_source.lower()
+        if lower.startswith(("http://", "https://")):
+            return f"Wi-Fi Phone ({stream_id})"
+        if lower.startswith(("rtsp://", "rtsps://")):
+            return f"RTSP Camera ({stream_id})"
+        return f"Network Stream ({stream_id})"
+
     def connect_stream(
         self, source: str, name: Optional[str] = None
     ) -> Optional[StreamInfoSchema]:
-        """Connect a USB index, RTSP URL, HTTP stream, or file as a dynamic camera."""
-        parsed_source: Union[int, str] = (
-            int(source) if source.strip().isdigit() else source.strip()
-        )
+        """Connect a USB index, RTSP URL, HTTP Wi-Fi phone stream, or local video file."""
+        candidates = candidate_sources(source)
+        if not candidates:
+            return None
         with self._workers_lock:
             self._prune_dead_workers()
-            for existing in self.workers.values():
-                if existing.source_str == str(parsed_source):
-                    return existing.get_info()
+            for cand in candidates:
+                for existing in self.workers.values():
+                    if existing.source_str == str(cand):
+                        return existing.get_info()
 
             stream_id = self._next_stream_id()
-            cam_name = name or (
-                f"USB Camera {parsed_source}"
-                if isinstance(parsed_source, int)
-                else f"Network Stream ({stream_id})"
-            )
             gate = self._get_or_create_gate(stream_id)
             gate.reset()
-            worker = CameraWorker(
-                stream_id=stream_id,
-                name=cam_name,
-                source=parsed_source,
-                gate=gate,
-                model=self.yolo_model,
-                sample_fps=float(self.data_cfg.get("sample_fps", 2.0)),
-                conf_threshold=float(self.spatial_cfg.get("conf_threshold", 0.35)),
-                alarm_duration_sec=self.alarm_duration_sec,
-                model_lock=self._model_lock,
-                on_alert=self._record_alert,
-            )
-            if not worker.start():
-                return None
-            self.workers[stream_id] = worker
-            return worker.get_info()
+            for cand in candidates:
+                cam_name = name or self._infer_stream_name(cand, stream_id)
+                worker = CameraWorker(
+                    stream_id=stream_id,
+                    name=cam_name,
+                    source=cand,
+                    gate=gate,
+                    model=self.yolo_model,
+                    sample_fps=float(self.data_cfg.get("sample_fps", 2.0)),
+                    conf_threshold=float(self.spatial_cfg.get("conf_threshold", 0.35)),
+                    alarm_duration_sec=self.alarm_duration_sec,
+                    model_lock=self._model_lock,
+                    on_alert=self._record_alert,
+                    smoke_motion=self._build_smoke_motion(),
+                )
+                if worker.start():
+                    self.workers[stream_id] = worker
+                    return worker.get_info()
+            return None
 
     def disconnect_stream(self, stream_id: str) -> bool:
         """Stop and remove an active camera stream by stream_id."""

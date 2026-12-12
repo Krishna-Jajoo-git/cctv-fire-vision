@@ -147,6 +147,43 @@ class TestBackendAPI(unittest.TestCase):
         self.assertEqual(upd.status_code, 200)
         self.assertEqual(upd.json()["alarm_duration_sec"], 120)
 
+    def test_candidate_sources_expansion(self) -> None:
+        from backend.api.camera_worker import candidate_sources
+
+        self.assertEqual(candidate_sources("1"), [1])
+        self.assertEqual(
+            candidate_sources("192.168.1.25:8080"),
+            [
+                "http://192.168.1.25:8080/video",
+                "http://192.168.1.25:8080/mjpegfeed",
+                "http://192.168.1.25:8080/videofeed",
+                "http://192.168.1.25:8080",
+            ],
+        )
+        self.assertEqual(
+            candidate_sources("rtsp://cam:554/stream1"),
+            ["rtsp://cam:554/stream1"],
+        )
+        self.assertEqual(
+            candidate_sources('"outputs/demo.mp4"'),
+            ["outputs/demo.mp4"],
+        )
+
+    def test_blank_splash_frame_guard_preserves_night_fire(self) -> None:
+        import numpy as np
+
+        from backend.api.camera_worker import _is_blank_or_splash_frame
+
+        # Black screen with white monochrome spinner -> blocked as waiting/splash frame
+        splash = np.zeros((240, 320, 3), dtype=np.uint8)
+        splash[100:130, 140:170] = (255, 255, 255)
+        self.assertTrue(_is_blank_or_splash_frame(splash))
+
+        # Nighttime scene with warm orange/red fire pixels -> NOT blocked
+        night_fire = np.zeros((240, 320, 3), dtype=np.uint8)
+        night_fire[100:130, 140:170] = (20, 110, 245)  # BGR orange-red flame
+        self.assertFalse(_is_blank_or_splash_frame(night_fire))
+
 
 if __name__ == "__main__":
     unittest.main()

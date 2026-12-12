@@ -8,28 +8,106 @@ import uuid
 from datetime import datetime
 from pathlib import Path
 from typing import Any, Callable, List, Optional, Set, Tuple, Union
+from urllib.parse import urlparse
 
 import cv2
+import numpy as np
 
 from backend.api.schemas import AlertEventSchema, StreamInfoSchema
 from backend.decision.persistence_gate import PersistenceGate
+from backend.decision.smoke_motion import SmokeMotionCheck
 from backend.decision.state import AlertState, FrameEvidence
 
 
-def _open_capture(source: Union[int, str]) -> cv2.VideoCapture:
-    """Open an OpenCV VideoCapture using DirectShow on Windows for USB indices."""
+def candidate_sources(raw_source: str) -> List[Union[int, str]]:
+    """Expand a user-provided camera input into ordered OpenCV source candidates.
+
+    Supports USB indices ('0', '1'), quoted/unquoted local files, RTSP URLs,
+    and bare or root HTTP Wi-Fi phone camera URLs (IP Webcam / DroidCam).
+    """
+    cleaned = raw_source.strip().strip('"').strip("'")
+    if not cleaned:
+        return []
+    if cleaned.isdigit():
+        return [int(cleaned)]
+    if Path(cleaned).is_file():
+        return [cleaned]
+
+    lower = cleaned.lower()
+    if lower.startswith(("rtsp://", "rtsps://")):
+        return [cleaned]
+
+    # Prepend http:// if the user entered bare host:port (e.g., 192.168.1.25:8080).
+    if "://" not in cleaned and ":" in cleaned:
+        cleaned = f"http://{cleaned}"
+        lower = cleaned.lower()
+
+    if lower.startswith(("http://", "https://")):
+        parsed = urlparse(cleaned)
+        if parsed.path in ("", "/"):
+            base = cleaned.rstrip("/")
+            # Try IP Webcam (/video) and DroidCam (/mjpegfeed, /videofeed) paths first.
+            return [
+                f"{base}/video",
+                f"{base}/mjpegfeed",
+                f"{base}/videofeed",
+                cleaned,
+            ]
+    return [cleaned]
+
+
+def _is_blank_or_splash_frame(frame: Any) -> bool:
+    """Return True for pure-black or monochrome virtual-camera waiting/no-signal screens.
+
+    Checks whether >=90% of pixels are near-black (<12) and any bright pixels
+    are monochrome (e.g., Iriun/DroidCam loading spinner), so real nighttime
+    fires with warm R>B color are never suppressed.
+    """
+    small = cv2.resize(frame, (160, 120), interpolation=cv2.INTER_AREA)
+    gray = cv2.cvtColor(small, cv2.COLOR_BGR2GRAY)
+    dark_ratio = float(np.mean(gray < 12))
+    if dark_ratio < 0.90:
+        return False
+    # Check color spread (BGR channel difference) so warm night flames pass.
+    b, g, r = small[:, :, 0], small[:, :, 1], small[:, :, 2]
+    chroma = np.maximum(
+        np.abs(r.astype(np.int16) - b.astype(np.int16)),
+        np.abs(r.astype(np.int16) - g.astype(np.int16)),
+    )
+    return int(chroma.max()) < 25
+
+
+def _read_valid_frame(cap: cv2.VideoCapture, attempts: int = 4) -> bool:
+    """Read up to ``attempts`` frames and verify at least one non-black frame arrives."""
+    for _ in range(attempts):
+        ok, frame = cap.read()
+        if ok and frame is not None and float(frame.mean()) >= 1.5:
+            return True
+    return False
+
+
+def _open_capture(source: Union[int, str], verify_frame: bool = False) -> cv2.VideoCapture:
+    """Open an OpenCV VideoCapture with Windows DirectShow/MSMF fallback for USB."""
     if isinstance(source, int) and sys.platform.startswith("win"):
         cap = cv2.VideoCapture(source, cv2.CAP_DSHOW)
-        if cap.isOpened():
+        if cap.isOpened() and (not verify_frame or _read_valid_frame(cap, attempts=3)):
             return cap
-    return cv2.VideoCapture(source)
+        cap.release()
+        # Fall back to default MSMF backend when DirectShow cannot open/read the index.
+        cap = cv2.VideoCapture(source)
+        return cap
+
+    cap = cv2.VideoCapture(source)
+    if cap.isOpened():
+        cap.set(cv2.CAP_PROP_BUFFERSIZE, 1)
+    return cap
 
 
 def probe_usb_cameras(
     active_indices: Set[int],
-    max_index: int = 3,
+    max_index: int = 5,
 ) -> List[int]:
-    """Probe local USB/UVC camera indices 0..max_index not already in active_indices."""
+    """Probe local USB/UVC/virtual camera indices 0..max_index not already active."""
     if os.getenv("DISABLE_CAMERA_PROBE", "").strip().lower() in ("1", "true", "yes"):
         return []
 
@@ -37,13 +115,11 @@ def probe_usb_cameras(
     for idx in range(max_index + 1):
         if idx in active_indices:
             continue
-        cap = _open_capture(idx)
+        cap = _open_capture(idx, verify_frame=False)
         try:
-            if cap.isOpened():
-                ok, frame = cap.read()
-                # Skip pure-black virtual/IR streams (e.g., Windows Hello IR sensor).
-                if ok and frame is not None and float(frame.mean()) >= 1.5:
-                    found.append(idx)
+            # Read up to 4 frames so Iriun/DroidCam virtual webcams can finish warm-up.
+            if cap.isOpened() and _read_valid_frame(cap, attempts=4):
+                found.append(idx)
         finally:
             cap.release()
     return found
@@ -64,7 +140,7 @@ class CameraWorker:
         alarm_duration_sec: int = 5,
         model_lock: Optional[threading.Lock] = None,
         on_alert: Optional[Callable[[AlertEventSchema], None]] = None,
-        image_size: int = 640,
+        smoke_motion: Optional[SmokeMotionCheck] = None,
     ) -> None:
         """Initialize a camera worker for a single USB or IP video stream.
 
@@ -85,6 +161,7 @@ class CameraWorker:
         self.conf_threshold = conf_threshold
         self.alarm_duration_sec = alarm_duration_sec
         self.on_alert = on_alert
+        self.smoke_motion = smoke_motion if smoke_motion is not None else SmokeMotionCheck()
 
         self._lock = threading.Lock()
         self._stop_event = threading.Event()
@@ -121,7 +198,7 @@ class CameraWorker:
 
     def start(self) -> bool:
         """Verify the camera source opens and start the background capture thread."""
-        cap = _open_capture(self.source)
+        cap = _open_capture(self.source, verify_frame=isinstance(self.source, int))
         if not cap.isOpened():
             cap.release()
             return False
@@ -159,8 +236,10 @@ class CameraWorker:
             return self.info.model_copy()
 
     def reset(self) -> AlertState:
-        """Reset gate state, cached boxes, and UI metadata immediately."""
+        """Reset gate state, smoke motion history, cached boxes, and UI metadata immediately."""
         self.gate.reset()
+        if self.smoke_motion is not None:
+            self.smoke_motion.reset()
         eff_fire, eff_smoke = self.gate.effective_thresholds()
         with self._lock:
             self._last_boxes = []
@@ -266,6 +345,40 @@ class CameraWorker:
         updates the stream info, overlay and alerts in place.
         """
         t0 = time.perf_counter()
+        if _is_blank_or_splash_frame(frame):
+            # Skip YOLO on black/monochrome waiting screens (e.g., unpaired Iriun spinner).
+            decision = self.gate.update(
+                FrameEvidence(
+                    frame_index=frame_idx,
+                    timestamp_sec=ts_sec,
+                    fire_score=0.0,
+                    smoke_score=0.0,
+                    physics_consistent=True,
+                )
+            )
+            eff_fire, eff_smoke = self.gate.effective_thresholds()
+            self._last_boxes = []
+            self._last_label = f"{self.stream_id} | WAITING (NO SIGNAL)"
+            self._last_color = (180, 180, 180)
+            self._was_active = decision.alert_active
+            with self._lock:
+                self.info = self.info.model_copy(
+                    update={
+                        "status": "LIVE",
+                        "state": decision.state,
+                        "alert_active": decision.alert_active,
+                        "active_class": decision.active_class,
+                        "confidence": 0.0,
+                        "window_hits": decision.window_hits,
+                        "effective_fire_threshold": eff_fire,
+                        "effective_smoke_threshold": eff_smoke,
+                        "inference_latency_ms": round((time.perf_counter() - t0) * 1000.0, 2),
+                    }
+                )
+            return
+
+        if self.smoke_motion is not None:
+            self.smoke_motion.add(frame, ts_sec)
         fire_score = 0.0
         smoke_score = 0.0
         fire_boxes: List[Tuple[int, int, int, int, float]] = []
@@ -292,6 +405,14 @@ class CameraWorker:
                 cls_name = str(result.names[int(box.cls)]).lower()
                 conf = float(box.conf)
                 x1, y1, x2, y2 = [int(v) for v in box.xyxy[0].tolist()]
+                if (
+                    cls_name == "smoke"
+                    and self.smoke_motion is not None
+                    and not self.smoke_motion.is_moving((x1, y1, x2, y2), confidence=conf)
+                ):
+                    # Static borderline smoke (likely specular glare): annotate & ignore.
+                    boxes.append(((x1, y1, x2, y2), f"smoke(static) {conf:.2f}", (160, 160, 160)))
+                    continue
                 color = (0, 0, 255) if cls_name == "fire" else (0, 165, 255)
                 boxes.append(((x1, y1, x2, y2), f"{cls_name} {conf:.2f}", color))
                 if cls_name == "fire":

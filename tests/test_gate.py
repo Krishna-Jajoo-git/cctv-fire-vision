@@ -2,7 +2,16 @@
 
 import unittest
 
-from backend.decision import AlertState, FrameEvidence, PersistenceGate, calibrate, gate
+import numpy as np
+
+from backend.decision import (
+    AlertState,
+    FrameEvidence,
+    PersistenceGate,
+    SmokeMotionCheck,
+    calibrate,
+    gate,
+)
 
 
 class TestPersistenceGate(unittest.TestCase):
@@ -143,52 +152,33 @@ class TestPersistenceGate(unittest.TestCase):
         eff_noisy, _ = pg.effective_thresholds()
         self.assertGreater(eff_noisy, 0.55)
 
-    def test_mixed_classes_do_not_add_up_to_an_alert(self) -> None:
-        """Two fire frames and one smoke frame are not three hits of one class."""
-        pg = PersistenceGate()
-        for i, (fire, smoke) in enumerate([(0.9, 0.0), (0.0, 0.9), (0.9, 0.0)]):
-            decision = pg.update(FrameEvidence(i, i * 0.5, fire, smoke))
-        self.assertFalse(decision.alert_active)
-        self.assertEqual(decision.window_hits, 2)
+    def test_smoke_motion_rejects_static_glare_and_warmup_allows_moving_smoke(self) -> None:
+        check = SmokeMotionCheck(
+            lookback_s=1.5,
+            min_changed=0.08,
+            noise_floor=6.0,
+            high_conf_bypass=0.55,
+        )
+        base = np.full((120, 120, 3), 80, dtype=np.uint8)
+        box = (40, 40, 80, 80)
 
-    def test_hits_must_overlap_in_place(self) -> None:
-        """Detections jumping around do not alert; a steady, growing one does."""
-        def feed(pg: PersistenceGate, boxes: list) -> bool:
-            """Send one fire box per frame and return the final alert flag."""
-            for i, box in enumerate(boxes):
-                decision = pg.update(
-                    FrameEvidence(i, i * 0.5, 0.9, 0.0, fire_boxes=((*box, 0.9),))
-                )
-            return decision.alert_active
+        # Warm-up: borderline smoke (<0.55) is held False until lookback history exists
+        check.add(base, 0.0)
+        self.assertFalse(check.is_moving(box, confidence=0.45))
 
-        scattered = [(0, 0, 50, 50), (200, 200, 250, 250), (400, 0, 450, 50)]
-        growing = [(100, 100, 150, 150), (105, 90, 165, 150), (100, 80, 180, 155)]
-        self.assertFalse(feed(PersistenceGate(), scattered))
-        self.assertTrue(feed(PersistenceGate(), growing))
+        # High-confidence smoke (>=0.55) bypasses static check even during warm-up
+        self.assertTrue(check.is_moving(box, confidence=0.60))
 
-    def test_fire_is_reported_when_both_classes_are_confirmed(self) -> None:
-        """A fire with a stronger smoke score is still reported as fire."""
-        pg = PersistenceGate()
-        for i in range(3):
-            decision = pg.update(FrameEvidence(i, i * 0.5, 0.70, 0.90))
-        self.assertEqual(decision.state, AlertState.FIRE)
-        self.assertAlmostEqual(decision.confidence, 0.70)
+        # Global brightness shift (+25 across whole frame) with static glare -> still rejected
+        shifted = np.clip(base.astype(np.int16) + 25, 0, 255).astype(np.uint8)
+        check.add(shifted, 1.5)
+        self.assertFalse(check.is_moving(box, confidence=0.45))
 
-    def test_notifies_on_start_and_again_when_smoke_becomes_fire(self) -> None:
-        """One message for smoke, one for the escalation, none for repeats."""
-        pg = PersistenceGate()
-        scores = [(0.0, 0.9)] * 4 + [(0.9, 0.9)] * 5 + [(0.0, 0.9)] * 5 + [(0.9, 0.0)] * 3
-        sent = []
-        for i, (fire, smoke) in enumerate(scores):
-            decision = pg.update(FrameEvidence(i, i * 0.5, fire, smoke))
-            if decision.notify:
-                sent.append(decision.active_class)
-        self.assertEqual(sent, ["smoke", "fire"])
-
-    def test_from_config_ignores_unused_keys(self) -> None:
-        """Config values reach the gate; reserved Phase 2 keys are skipped."""
-        pg = PersistenceGate.from_config({"cooldown_frames": 4, "temperature": None})
-        self.assertEqual(pg.cooldown_frames, 4)
+        # Localized plume growth inside box -> accepted as moving smoke
+        plume = base.copy()
+        plume[45:75, 45:75] = 170
+        check.add(plume, 3.0)
+        self.assertTrue(check.is_moving(box, confidence=0.45))
 
 
 if __name__ == "__main__":

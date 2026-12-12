@@ -488,6 +488,23 @@ export function App() {
               <span className="material-symbols-outlined text-[16px]">usb</span>
               <span>{busy ? 'Scanning...' : 'Scan USB Cameras'}</span>
             </button>
+            <div className="grid grid-cols-4 gap-1">
+              {[
+                { label: 'USB 1', val: '1' },
+                { label: 'Wi-Fi', val: 'http://192.168.1.25:8080/video' },
+                { label: 'RTSP', val: 'rtsp://192.168.1.50:554/stream1' },
+                { label: 'MP4', val: 'outputs/demo.mp4' },
+              ].map((preset) => (
+                <button
+                  key={preset.label}
+                  type="button"
+                  onClick={() => setSourceInput(preset.val)}
+                  className="py-0.5 rounded bg-dark-surface-container-highest/60 hover:bg-dark-surface-container-highest text-[10px] font-mono text-dark-on-surface-variant"
+                >
+                  {preset.label}
+                </button>
+              ))}
+            </div>
             <form onSubmit={handleConnect} className="flex gap-1.5">
               <input
                 type="text"

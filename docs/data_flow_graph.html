@@ -1,0 +1,584 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>CCTV Fire Vision — Interactive Data Flow Graph</title>
+  <style>
+    :root {
+      --bg: #07111f;
+      --panel: #0e1a2b;
+      --panel-2: #14243b;
+      --border: #243957;
+      --text: #e2ecf8;
+      --muted: #8ea4c2;
+      --cyan: #38bdf8;
+      --emerald: #10b981;
+      --amber: #f59e0b;
+      --red: #ef4444;
+      --purple: #a78bfa;
+      --slate: #64748b;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      height: 100vh;
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+    }
+    header {
+      padding: 12px 20px;
+      background: var(--panel);
+      border-bottom: 1px solid var(--border);
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+    }
+    .brand { display: flex; align-items: center; gap: 10px; }
+    .badge {
+      background: linear-gradient(135deg, #f97316, #ef4444);
+      color: #fff;
+      font-weight: 700;
+      font-size: 12px;
+      padding: 5px 9px;
+      border-radius: 6px;
+    }
+    .title { font-size: 16px; font-weight: 700; }
+    .subtitle { font-size: 12px; color: var(--muted); }
+    .controls { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+    .btn {
+      border: 1px solid var(--border);
+      background: var(--panel-2);
+      color: var(--text);
+      padding: 6px 11px;
+      border-radius: 7px;
+      font-size: 12px;
+      font-weight: 600;
+      cursor: pointer;
+      transition: all 0.15s ease;
+    }
+    .btn:hover { border-color: var(--cyan); }
+    .btn.active { background: var(--cyan); color: #041322; border-color: var(--cyan); }
+    .btn.fire.active { background: var(--red); color: #fff; border-color: var(--red); }
+    .btn.glare.active { background: var(--amber); color: #1f1300; border-color: var(--amber); }
+    .btn.normal.active { background: var(--emerald); color: #032219; border-color: var(--emerald); }
+
+    .toolbar {
+      padding: 8px 20px;
+      background: #0a1526;
+      border-bottom: 1px solid var(--border);
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      font-size: 12px;
+    }
+    .filters { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; }
+    .pill {
+      padding: 4px 10px;
+      border-radius: 999px;
+      border: 1px solid var(--border);
+      background: transparent;
+      color: var(--muted);
+      cursor: pointer;
+      font-size: 11px;
+      font-weight: 600;
+    }
+    .pill.active { background: var(--panel-2); color: var(--text); border-color: var(--cyan); }
+    .scenario-banner {
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      color: var(--cyan);
+      font-size: 12px;
+    }
+
+    .workspace {
+      flex: 1;
+      display: flex;
+      min-height: 0;
+      position: relative;
+    }
+    .canvas-wrap {
+      flex: 1;
+      position: relative;
+      overflow: auto;
+      background-image:
+        radial-gradient(circle at 1px 1px, rgba(148, 163, 184, 0.14) 1px, transparent 0);
+      background-size: 28px 28px;
+      padding: 24px;
+    }
+    svg#flowSvg {
+      width: 1240px;
+      height: 670px;
+      display: block;
+      margin: 0 auto;
+    }
+    .edge {
+      fill: none;
+      stroke: #2c466b;
+      stroke-width: 2.2;
+      transition: stroke 0.25s, stroke-width 0.25s, opacity 0.25s;
+    }
+    .edge.active-normal { stroke: var(--emerald); stroke-width: 3; }
+    .edge.active-fire { stroke: var(--red); stroke-width: 3.2; }
+    .edge.active-glare { stroke: var(--amber); stroke-width: 3; stroke-dasharray: 6 4; }
+    .edge.active-multi { stroke: var(--cyan); stroke-width: 3; }
+    .edge.dim { opacity: 0.2; }
+
+    .packet {
+      fill: var(--cyan);
+      filter: drop-shadow(0 0 6px var(--cyan));
+    }
+    .packet.fire { fill: var(--red); filter: drop-shadow(0 0 8px var(--red)); }
+    .packet.glare { fill: var(--amber); filter: drop-shadow(0 0 8px var(--amber)); }
+    .packet.normal { fill: var(--emerald); filter: drop-shadow(0 0 6px var(--emerald)); }
+
+    .node-card {
+      cursor: pointer;
+      transition: transform 0.15s ease, opacity 0.2s ease;
+    }
+    .node-card:hover rect.card-bg { stroke: var(--cyan); stroke-width: 2.2; }
+    .node-card.selected rect.card-bg { stroke: #fff; stroke-width: 2.5; }
+    .node-card.dim { opacity: 0.25; }
+
+    .inspector {
+      width: 360px;
+      background: var(--panel);
+      border-left: 1px solid var(--border);
+      padding: 18px;
+      overflow-y: auto;
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+    }
+    .insp-tag {
+      display: inline-block;
+      font-size: 10px;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.06em;
+      padding: 3px 8px;
+      border-radius: 999px;
+      background: var(--panel-2);
+      border: 1px solid var(--border);
+      color: var(--cyan);
+      width: fit-content;
+    }
+    .insp-title { font-size: 17px; font-weight: 700; margin: 0; }
+    .insp-path {
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      font-size: 11px;
+      color: var(--amber);
+      background: #081220;
+      padding: 6px 8px;
+      border-radius: 6px;
+      border: 1px solid var(--border);
+      word-break: break-all;
+    }
+    .insp-box {
+      background: var(--panel-2);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 10px 12px;
+      font-size: 12px;
+      line-height: 1.5;
+    }
+    .insp-box h4 {
+      margin: 0 0 6px 0;
+      font-size: 11px;
+      text-transform: uppercase;
+      letter-spacing: 0.05em;
+      color: var(--muted);
+    }
+    .mono { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 11px; }
+    pre {
+      margin: 0;
+      white-space: pre-wrap;
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      font-size: 11px;
+      color: #cbd5e1;
+      background: #07111f;
+      padding: 8px;
+      border-radius: 6px;
+      border: 1px solid var(--border);
+    }
+    .legend {
+      display: flex;
+      gap: 14px;
+      align-items: center;
+      font-size: 11px;
+      color: var(--muted);
+    }
+    .dot { width: 9px; height: 9px; border-radius: 50%; display: inline-block; margin-right: 4px; }
+    @media (max-width: 1000px) {
+      .workspace { flex-direction: column; }
+      .inspector { width: 100%; height: 270px; border-left: none; border-top: 1px solid var(--border); }
+    }
+  </style>
+</head>
+<body>
+  <header>
+    <div class="brand">
+      <span class="badge">DATA FLOW</span>
+      <div>
+        <div class="title">CCTV Fire Vision — Interactive System Data Flow</div>
+        <div class="subtitle">Click any node to inspect files, tensor shapes, JSON contracts, and Phase 1/2 status</div>
+      </div>
+    </div>
+    <div class="controls">
+      <span style="font-size:11px;color:var(--muted);font-weight:600;">SIMULATE:</span>
+      <button class="btn normal active" onclick="setScenario('normal', this)">Normal Scene</button>
+      <button class="btn fire" onclick="setScenario('fire', this)">Fire / Smoke Alert (5s)</button>
+      <button class="btn glare" onclick="setScenario('glare', this)">Static Glare (Problem #9)</button>
+      <button class="btn" onclick="setScenario('multi', this)">Multi-Camera (USB + Phone)</button>
+    </div>
+  </header>
+
+  <div class="toolbar">
+    <div class="filters">
+      <span style="color:var(--muted);font-weight:600;">LAYER:</span>
+      <button class="pill active" onclick="setLayer('all', this)">All Layers</button>
+      <button class="pill" onclick="setLayer('ingest', this)">1. Capture &amp; Windowing</button>
+      <button class="pill" onclick="setLayer('model', this)">2. AI &amp; Physics</button>
+      <button class="pill" onclick="setLayer('backend', this)">3. Gate &amp; FastAPI</button>
+      <button class="pill" onclick="setLayer('frontend', this)">4. UI &amp; Alarms</button>
+    </div>
+    <div class="legend">
+      <span><i class="dot" style="background:var(--emerald)"></i>Live Implemented</span>
+      <span><i class="dot" style="background:var(--amber)"></i>Phase 2 Stub / Planned</span>
+      <span><i class="dot" style="background:var(--cyan)"></i>Config / Contract</span>
+    </div>
+    <div class="scenario-banner" id="scenarioBanner">
+      Scenario: Normal Scene → NO_EVENT (0/5 hits)
+    </div>
+  </div>
+
+  <div class="workspace">
+    <div class="canvas-wrap">
+      <svg id="flowSvg" viewBox="0 0 1240 670" xmlns="http://www.w3.org/2000/svg">
+        <defs>
+          <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+            <path d="M 0 1 L 10 5 L 0 9 z" fill="#476691" />
+          </marker>
+        </defs>
+
+        <!-- Edges -->
+        <g id="edgesLayer"></g>
+        <!-- Animated Packets -->
+        <g id="packetsLayer"></g>
+        <!-- Nodes -->
+        <g id="nodesLayer"></g>
+      </svg>
+    </div>
+
+    <aside class="inspector" id="inspector">
+      <span class="insp-tag" id="inspLayer">Click a node</span>
+      <h2 class="insp-title" id="inspTitle">System Overview</h2>
+      <div class="insp-path" id="inspFile">cctv-fire-vision/</div>
+      <div class="insp-box">
+        <h4>Role &amp; Behavior</h4>
+        <div id="inspDesc">Click any node in the graph to inspect its file path, tensor/JSON shapes, key classes, and scenario behavior.</div>
+      </div>
+      <div class="insp-box">
+        <h4>Input → Output Shape</h4>
+        <div class="mono" id="inspShapes">Video (RTSP / USB / MP4) → Alerts &amp; MJPEG</div>
+      </div>
+      <div class="insp-box">
+        <h4>Live Payload / Sample</h4>
+        <pre id="inspPayload">{
+  "status": "ok",
+  "mode": "live",
+  "gate": "3-of-5",
+  "alarm_duration_sec": 5
+}</pre>
+      </div>
+    </aside>
+  </div>
+
+  <script>
+    const NODES = [
+      {
+        id: 'sources', x: 30, y: 70, w: 210, h: 92, layer: 'ingest', status: 'live',
+        title: 'Camera Sources', sub: 'USB 0/1 · Phone IP · RTSP · MP4',
+        file: 'OpenCV VideoCapture (DirectShow / FFMPEG)',
+        desc: 'Captures live RGB frames from integrated webcam (0), USB phone webcam (DroidCam/Iriun), IP Webcam HTTP stream, RTSP CCTV, or local MP4 files.',
+        shapes: 'Raw stream → BGR frame (H, W, 3)',
+        payload: '{"source": "0 | http://phone:8080/video | rtsp://...", "sample_fps": 2.0}'
+      },
+      {
+        id: 'config', x: 30, y: 270, w: 210, h: 92, layer: 'backend', status: 'config',
+        title: 'Single Source Config', sub: 'Thresholds · Alarm · Model Params',
+        file: 'shared/configs/config.yaml',
+        desc: 'Centralized YAML config controlling sample_fps (2.0), window_size (8), auto_threshold, 3-of-5 PersistenceGate, and alarm duration (5s prototype / 120s default).',
+        shapes: 'YAML → Dict loaded by StreamManager & run_eval.py',
+        payload: 'decision_gate:\n  auto_threshold: true\n  n_of_m_required: 3\n  n_of_m_window: 5\nalarm:\n  prototype_duration_sec: 5'
+      },
+      {
+        id: 'worker', x: 300, y: 70, w: 230, h: 92, layer: 'ingest', status: 'live',
+        title: 'CameraWorker Thread', sub: 'probe_usb_cameras · 2 FPS sampler',
+        file: 'backend/api/camera_worker.py',
+        desc: 'Dedicated background thread per connected camera. Skips pure-black IR streams, samples at 2 FPS, paces MP4 playback, and caches annotated JPEG frames.',
+        shapes: 'cv2.VideoCapture → frame (H, W, 3) + JPEG bytes',
+        payload: '{"stream_id": "CAM-01", "session": "a1b2c3d4", "fps": 2.0}'
+      },
+      {
+        id: 'yolo', x: 300, y: 230, w: 230, h: 96, layer: 'model', status: 'live',
+        title: 'YOLO11s Spatial Detector', sub: 'yolo11s_fire_smoke.pt (CUDA)',
+        file: 'outputs/weights/yolo11s_fire_smoke.pt + model/detectors/spatial_detector.py',
+        desc: 'Thread-safe (_model_lock) Ultralytics YOLO11s inference at 640px detecting smoke (0) and fire (1), extracting max per-class confidence & bbox_xyxy.',
+        shapes: '(640, 640, 3) → fire_score, smoke_score, bbox_xyxy',
+        payload: '{"detections": [{"class": "fire", "conf": 0.79, "bbox_xyxy": [210, 145, 312, 268]}]}'
+      },
+      {
+        id: 'temporal', x: 300, y: 380, w: 230, h: 92, layer: 'model', status: 'stub',
+        title: 'TemporalConvLSTM', sub: '8-frame window · 2-layer 64ch',
+        file: 'model/temporal/temporal_convlstm.py + model/data/sliding_window.py',
+        desc: '2-layer 64-channel ConvLSTM operating on 8-frame P3/P4 feature sequences to classify [no_event, fire, smoke]. Pending Member 2 convlstm_64ch.pt weights.',
+        shapes: '(B, 8, 256, H, W) → logits (B, 3)',
+        payload: '{"temporal_scores": {"no_event": 0.09, "fire": 0.79, "smoke": 0.12, "sigma": null}}'
+      },
+      {
+        id: 'physics', x: 300, y: 520, w: 230, h: 92, layer: 'model', status: 'stub',
+        title: 'OpticalFlowAnalyzer', sub: 'Farnebäck Buoyancy & Glare Filter',
+        file: 'model/physics/optical_flow.py',
+        desc: 'Evaluates upward plume velocity (mean_vy < 0), bbox growth d(Area)/dt, and edge degradation to reject static light reflections without dropping faint smoke.',
+        shapes: '(prev_frame, curr_frame, roi_box) → BuoyancyPriorResult',
+        payload: '{"mean_vy": -1.25, "area_growth_rate": 0.08, "is_consistent": true}'
+      },
+      {
+        id: 'gate', x: 610, y: 230, w: 240, h: 106, layer: 'backend', status: 'live',
+        title: 'PersistenceGate (3-of-5)', sub: '4-State Enum · Auto-Threshold',
+        file: 'backend/decision/persistence_gate.py + state.py',
+        desc: 'Deterministic 3-of-5 FIFO windowing with hysteresis & cooldown across 4 states: SMOKE, FIRE, UNCERTAIN (reserved log-only), NO_EVENT.',
+        shapes: 'FrameEvidence → GateDecision',
+        payload: '{"state": "fire", "alert_active": true, "window_hits": 3, "window_size": 5}'
+      },
+      {
+        id: 'manager', x: 610, y: 70, w: 240, h: 96, layer: 'backend', status: 'live',
+        title: 'StreamManager & FastAPI', sub: 'REST · WebSocket · MJPEG',
+        file: 'backend/api/stream_manager.py + routes.py + schemas.py',
+        desc: 'Manages isolated PersistenceGate per stream_id, serves MJPEG /video, JSON /streams, /alerts, /config, /metrics/summary, and OpenAPI contract.',
+        shapes: 'GateDecision + JPEG → HTTP/WS JSON & MJPEG',
+        payload: 'GET /api/v1/streams\nGET /api/v1/streams/CAM-01/video\nPATCH /api/v1/config'
+      },
+      {
+        id: 'eval', x: 610, y: 450, w: 240, h: 92, layer: 'model', status: 'live',
+        title: 'Metrics & Evaluation CLI', sub: 'mAP · TTD · FAH + 95% Poisson CI',
+        file: 'model/eval/metrics.py + run_eval.py',
+        desc: 'Computes precision, recall, F1, Time-to-Detection (TTD), False Alarms per Hour (FAH) with exact/Byar 95% Poisson CI, plus Phase 2 ECE stubs.',
+        shapes: 'Predictions + Ground Truth → BinaryMetrics + Poisson CI',
+        payload: '{"fah_per_hour": 0.0, "fah_ci_95": [0.0, 0.3689], "ttd_sec": 4.3}'
+      },
+      {
+        id: 'ui', x: 940, y: 70, w: 250, h: 110, layer: 'frontend', status: 'live',
+        title: 'Stitch React Dashboard', sub: 'Dynamic Grid · Triage · Diagnostics',
+        file: 'frontend/my-app/src/App.tsx + index.html',
+        desc: '4-tab React + TypeScript UI polling /streams, /alerts, /metrics/summary, /config. Dynamically renders only connected cameras (0, 1, or N slots).',
+        shapes: 'REST JSON + MJPEG → Interactive 4-Tab Console',
+        payload: '{"connected_cameras": 1, "active_tab": "Live Camera Grid"}'
+      },
+      {
+        id: 'alarm', x: 940, y: 260, w: 250, h: 100, layer: 'frontend', status: 'live',
+        title: 'Alarm & Mobile Notifier', sub: 'Web Audio Siren · ntfy Webhook',
+        file: 'App.tsx (Web Audio) + StreamManager._dispatch_alarm_webhook',
+        desc: 'Rings pulsing browser siren and dispatches urgent HTTP POST webhook (ntfy.sh / Telegram) for 5s (prototype) or 120s (default) when alert_active turns true.',
+        shapes: 'alert_active == true → 5s/120s Siren + Mobile Push',
+        payload: '{"alarm_duration_sec": 5, "priority": "urgent", "target": "realme 15 Lite 5G"}'
+      }
+    ];
+
+    const EDGES = [
+      { id: 'e1', from: 'sources', to: 'worker', label: 'frames' },
+      { id: 'e2', from: 'config', to: 'manager', label: 'YAML rules' },
+      { id: 'e3', from: 'config', to: 'gate', label: 'thresholds' },
+      { id: 'e4', from: 'worker', to: 'yolo', label: '2 FPS RGB' },
+      { id: 'e5', from: 'worker', to: 'manager', label: 'MJPEG frames' },
+      { id: 'e6', from: 'yolo', to: 'gate', label: 'fire/smoke conf' },
+      { id: 'e7', from: 'yolo', to: 'temporal', label: 'P3/P4 maps' },
+      { id: 'e8', from: 'temporal', to: 'gate', label: '8f logits' },
+      { id: 'e9', from: 'physics', to: 'gate', label: 'flow check' },
+      { id: 'e10', from: 'gate', to: 'manager', label: 'GateDecision' },
+      { id: 'e11', from: 'manager', to: 'ui', label: 'REST + MJPEG' },
+      { id: 'e12', from: 'manager', to: 'alarm', label: 'alert_active' },
+      { id: 'e13', from: 'eval', to: 'manager', label: 'FAH + CI' }
+    ];
+
+    const SCENARIOS = {
+      normal: {
+        banner: 'Scenario: Normal Scene → YOLO < 0.25 → PersistenceGate: NO_EVENT (0/5 hits)',
+        edges: ['e1', 'e4', 'e5', 'e6', 'e10', 'e11'],
+        cls: 'normal'
+      },
+      fire: {
+        banner: 'Scenario: Fire / Smoke Detected → 3-of-5 hits confirmed → FIRE/SMOKE Alert + 5s Siren & Mobile Webhook!',
+        edges: ['e1', 'e2', 'e3', 'e4', 'e5', 'e6', 'e10', 'e11', 'e12'],
+        cls: 'fire'
+      },
+      glare: {
+        banner: 'Scenario: Static Light Reflection (Problem #9) → Stationary ROI fails temporal check → UNCERTAIN (No False Alarm)',
+        edges: ['e1', 'e4', 'e6', 'e9', 'e10', 'e11'],
+        cls: 'glare'
+      },
+      multi: {
+        banner: 'Scenario: Multi-Camera (USB 0 + Phone IP + RTSP) → Isolated CameraWorkers (_model_lock) → Dynamic UI Grid',
+        edges: ['e1', 'e2', 'e4', 'e5', 'e6', 'e10', 'e11', 'e13'],
+        cls: 'multi'
+      }
+    };
+
+    let currentScenario = 'normal';
+    let currentLayer = 'all';
+    let selectedId = 'gate';
+
+    const svgEdges = document.getElementById('edgesLayer');
+    const svgPackets = document.getElementById('packetsLayer');
+    const svgNodes = document.getElementById('nodesLayer');
+
+    function centerOf(n) {
+      return { x: n.x + n.w / 2, y: n.y + n.h / 2 };
+    }
+
+    function edgePath(a, b) {
+      const p1 = centerOf(a);
+      const p2 = centerOf(b);
+      const dx = (p2.x - p1.x) * 0.5;
+      return `M ${p1.x} ${p1.y} C ${p1.x + dx} ${p1.y}, ${p2.x - dx} ${p2.y}, ${p2.x} ${p2.y}`;
+    }
+
+    function statusColor(status) {
+      if (status === 'live') return '#10b981';
+      if (status === 'stub') return '#f59e0b';
+      return '#38bdf8';
+    }
+
+    function renderGraph() {
+      svgEdges.innerHTML = '';
+      svgPackets.innerHTML = '';
+      svgNodes.innerHTML = '';
+
+      const scen = SCENARIOS[currentScenario];
+      const nodeMap = Object.fromEntries(NODES.map(n => [n.id, n]));
+
+      EDGES.forEach(e => {
+        const a = nodeMap[e.from];
+        const b = nodeMap[e.to];
+        const d = edgePath(a, b);
+        const path = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+        const isActive = scen.edges.includes(e.id);
+        const layerMatch = currentLayer === 'all' || a.layer === currentLayer || b.layer === currentLayer;
+        path.setAttribute('d', d);
+        path.setAttribute('id', `path-${e.id}`);
+        path.setAttribute('marker-end', 'url(#arrow)');
+        path.setAttribute(
+          'class',
+          `edge ${isActive ? 'active-' + scen.cls : ''} ${layerMatch ? '' : 'dim'}`
+        );
+        svgEdges.appendChild(path);
+
+        if (isActive && layerMatch) {
+          const circle = document.createElementNS('http://www.w3.org/2000/svg', 'circle');
+          circle.setAttribute('r', '4.5');
+          circle.setAttribute('class', `packet ${scen.cls}`);
+          const anim = document.createElementNS('http://www.w3.org/2000/svg', 'animateMotion');
+          anim.setAttribute('dur', scen.cls === 'fire' ? '1.3s' : '2.1s');
+          anim.setAttribute('repeatCount', 'indefinite');
+          anim.setAttribute('path', d);
+          circle.appendChild(anim);
+          svgPackets.appendChild(circle);
+        }
+      });
+
+      NODES.forEach(n => {
+        const g = document.createElementNS('http://www.w3.org/2000/svg', 'g');
+        const layerMatch = currentLayer === 'all' || n.layer === currentLayer;
+        g.setAttribute('class', `node-card ${selectedId === n.id ? 'selected' : ''} ${layerMatch ? '' : 'dim'}`);
+        g.setAttribute('transform', `translate(${n.x}, ${n.y})`);
+        g.onclick = () => selectNode(n.id);
+
+        const rect = document.createElementNS('http://www.w3.org/2000/svg', 'rect');
+        rect.setAttribute('width', n.w);
+        rect.setAttribute('height', n.h);
+        rect.setAttribute('rx', '10');
+        rect.setAttribute('fill', '#111e33');
+        rect.setAttribute('stroke', '#294266');
+        rect.setAttribute('stroke-width', '1.5');
+        rect.setAttribute('class', 'card-bg');
+        g.appendChild(rect);
+
+        const bar = document.createElementNS('http://www.w3.org/2000/svg', 'rect');
+        bar.setAttribute('width', '5');
+        bar.setAttribute('height', n.h - 16);
+        bar.setAttribute('x', '8');
+        bar.setAttribute('y', '8');
+        bar.setAttribute('rx', '3');
+        bar.setAttribute('fill', statusColor(n.status));
+        g.appendChild(bar);
+
+        const t1 = document.createElementNS('http://www.w3.org/2000/svg', 'text');
+        t1.setAttribute('x', '22');
+        t1.setAttribute('y', '30');
+        t1.setAttribute('fill', '#f1f5f9');
+        t1.setAttribute('font-size', '13.5');
+        t1.setAttribute('font-weight', '700');
+        t1.textContent = n.title;
+        g.appendChild(t1);
+
+        const t2 = document.createElementNS('http://www.w3.org/2000/svg', 'text');
+        t2.setAttribute('x', '22');
+        t2.setAttribute('y', '50');
+        t2.setAttribute('fill', '#94a3b8');
+        t2.setAttribute('font-size', '11');
+        t2.textContent = n.sub;
+        g.appendChild(t2);
+
+        const tag = document.createElementNS('http://www.w3.org/2000/svg', 'text');
+        tag.setAttribute('x', '22');
+        tag.setAttribute('y', '74');
+        tag.setAttribute('fill', statusColor(n.status));
+        tag.setAttribute('font-size', '10');
+        tag.setAttribute('font-family', 'ui-monospace, monospace');
+        tag.textContent = n.status === 'live' ? '● LIVE' : n.status === 'stub' ? '◐ PHASE 2 STUB' : '◆ CONFIG';
+        g.appendChild(tag);
+
+        svgNodes.appendChild(g);
+      });
+    }
+
+    function selectNode(id) {
+      selectedId = id;
+      const n = NODES.find(x => x.id === id);
+      if (!n) return;
+      document.getElementById('inspLayer').textContent = `${n.layer.toUpperCase()} · ${n.status.toUpperCase()}`;
+      document.getElementById('inspTitle').textContent = n.title;
+      document.getElementById('inspFile').textContent = n.file;
+      document.getElementById('inspDesc').textContent = n.desc;
+      document.getElementById('inspShapes').textContent = n.shapes;
+      document.getElementById('inspPayload').textContent = n.payload;
+      renderGraph();
+    }
+
+    function setScenario(name, btn) {
+      currentScenario = name;
+      document.querySelectorAll('.controls .btn').forEach(b => b.classList.remove('active'));
+      btn.classList.add('active');
+      document.getElementById('scenarioBanner').textContent = SCENARIOS[name].banner;
+      renderGraph();
+    }
+
+    function setLayer(layer, btn) {
+      currentLayer = layer;
+      document.querySelectorAll('.filters .pill').forEach(p => p.classList.remove('active'));
+      btn.classList.add('active');
+      renderGraph();
+    }
+
+    selectNode('gate');
+  </script>
+</body>
+</html>

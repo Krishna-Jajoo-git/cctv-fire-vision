@@ -46,6 +46,12 @@ physics:
     min_area_growth_rate: 0.0
     min_edge_degradation: 0.0
     min_flow_magnitude: 0.5
+  smoke_motion:
+    enabled: true
+    lookback_s: 1.5
+    min_changed: 0.08
+    noise_floor: 6.0
+    high_conf_bypass: 0.55
 
 decision_gate:
   fire_threshold: 0.55

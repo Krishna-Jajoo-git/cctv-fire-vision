@@ -62,8 +62,9 @@ def health(request: Request) -> HealthResponse:
         status="ok",
         cuda=manager.cuda,
         mode=manager.mode,
-        active_streams=len(manager.workers) or len(manager.gates),
+        active_streams=len(manager.workers),
         version=__version__,
+        model=manager.model_path,
     )
 
 

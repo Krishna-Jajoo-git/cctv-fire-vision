@@ -37,7 +37,8 @@ cctv-fire-vision/
 │   │   └── spatial_detector.py
 │   ├── eval/
 │   │   ├── __init__.py
-│   │   └── metrics.py
+│   │   ├── metrics.py
+│   │   └── video_eval.py
 │   ├── physics/
 │   │   ├── __init__.py
 │   │   └── optical_flow.py
@@ -57,7 +58,10 @@ cctv-fire-vision/
 │   │   └── src/
 │   │       ├── main.tsx
 │   │       ├── App.tsx
-│   │       ├── App.css
+│   │       ├── CameraCard.tsx
+│   │       ├── Login.tsx
+│   │       ├── Root.tsx
+│   │       ├── StatusBanners.tsx
 │   │       └── index.css
 │   └── src/
 │       ├── components/.gitkeep
@@ -70,7 +74,8 @@ cctv-fire-vision/
 │   └── contracts/
 │       └── openapi.json
 ├── scripts/
-│   └── detect_video.py
+│   ├── detect_video.py
+│   └── eval_videos.py
 ├── data/
 │   ├── raw/.gitkeep
 │   ├── processed/.gitkeep
@@ -90,7 +95,8 @@ cctv-fire-vision/
 │   ├── __init__.py
 │   ├── test_api.py
 │   ├── test_gate.py
-│   └── test_metrics.py
+│   ├── test_metrics.py
+│   └── test_video_eval.py
 ├── .dockerignore
 ├── .gitignore
 ├── AGENTS.md
@@ -159,9 +165,15 @@ cctv-fire-vision/
 | :--- | :--- |
 | `frontend/my-app/src/App.tsx` | Main React + TypeScript monitoring dashboard UI. |
 | `frontend/my-app/src/main.tsx` | React DOM mount entrypoint. |
-| `frontend/my-app/src/App.css` / `index.css` | Dashboard layout and global styling. |
-| `frontend/my-app/index.html` | Vite HTML shell hosting `#root`. |
-| `frontend/my-app/package.json` | Frontend npm dependencies (`react`, `vite`) and scripts (`dev`, `build`, `lint`). |
+| `frontend/my-app/src/Root.tsx` | `Root` — switches between login and dashboard. |
+| `frontend/my-app/src/Login.tsx` | `Login` — demo sign-in accepting any `@gmail.com` address and any password (not real authentication). |
+| `frontend/my-app/src/StatusBanners.tsx` | `StatusBanners` — fire/smoke, lost-connection, mock-mode and stopped-camera warnings shown on every tab. |
+| `frontend/my-app/src/CameraCard.tsx` | `CameraCard` — one camera tile: video with retry, snapshot, fullscreen, reset and disconnect. |
+| `frontend/my-app/src/index.css` | Tailwind entry, the Midnight stamp, the base layer, the icon class and the head voice. |
+| `frontend/my-app/index.html` | Vite HTML shell hosting `#root`, plus the font links (Mona Sans, Material Symbols). |
+| `frontend/my-app/package.json` | Frontend npm dependencies (`react`, `vite`, `tailwindcss`) and scripts (`dev`, `build`, `lint`). |
+| `frontend/my-app/tailwind.config.js` | Hallmark Midnight theme: the only place a colour, face or radius is declared. |
+| `frontend/my-app/postcss.config.js` | PostCSS pipeline that runs Tailwind and Autoprefixer over `index.css`. |
 | `frontend/my-app/vite.config.ts` | Vite bundler & dev server configuration. |
 | `frontend/my-app/tsconfig*.json` / `eslint.config.js` | TypeScript compiler configs and ESLint rules. |
 | `shared/configs/config.yaml` | Single source of truth for hyperparameters, thresholds, and paths. |
@@ -171,6 +183,9 @@ cctv-fire-vision/
 | `tests/test_api.py` | FastAPI REST & WebSocket integration tests (`TestBackendAPI`). |
 | `tests/test_gate.py` | `PersistenceGate`, 4-state enum, and Phase 2 stub unit tests (`TestPersistenceGate`). |
 | `tests/test_metrics.py` | Binary metrics, TTD, FAH, Poisson CI, and ECE stub unit tests (`TestMetrics`). |
+| `model/eval/video_eval.py` | Video-level scoring: `load_labels()`, `score_video()` under three rules (single frame, gate with fixed and with auto thresholds), `summarise()`. |
+| `scripts/eval_videos.py` | CLI that runs the detector over labelled videos, prints the comparison, saves `outputs/video_eval.json`, and with `--publish` writes `outputs/eval_summary.json` for the dashboard. |
+| `tests/test_video_eval.py` | Unit tests for video-level scoring with hand-made detections (`TestVideoEval`). |
 | `AGENTS.md` | Rules for AI coding agents (no auto-commits, mandatory docstrings/comments, keep `TECHNICAL_GUIDE.md` updated). |
 | `README.md` | Project overview, setup instructions, Docker commands, and Phase 1/2 summary. |
 | `dataset.md` | Dataset acquisition, composition, and preparation notes. |

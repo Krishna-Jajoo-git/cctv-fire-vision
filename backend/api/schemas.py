@@ -1,6 +1,7 @@
 """Pydantic v2 API schemas aligned with the detection engine and Frontend contract."""
 
 from typing import List, Literal, Optional, Tuple
+from uuid import uuid4
 
 from pydantic import BaseModel, Field
 
@@ -92,6 +93,9 @@ class AlertEventSchema(BaseModel):
     confidence: float = Field(ge=0.0, le=1.0)
     alarm_duration_sec: int = Field(ge=1)
     reason: str
+    # Stable per-event id: frame_index and timestamp_sec both restart with the
+    # camera, so clients cannot key an acknowledgement on them.
+    event_id: str = Field(default_factory=lambda: uuid4().hex)
 
 
 class MetricsSummaryResponse(BaseModel):
@@ -115,6 +119,8 @@ class HealthResponse(BaseModel):
     mode: Literal["mock", "live"]
     active_streams: int = Field(ge=0)
     version: str
+    # Checkpoint actually loaded, or None when no weights were found (mock mode).
+    model: Optional[str] = None
 
 
 class ResetStreamResponse(BaseModel):

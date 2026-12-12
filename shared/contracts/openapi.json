@@ -493,6 +493,10 @@
           "reason": {
             "type": "string",
             "title": "Reason"
+          },
+          "event_id": {
+            "type": "string",
+            "title": "Event Id"
           }
         },
         "type": "object",
@@ -721,6 +725,17 @@
           "version": {
             "type": "string",
             "title": "Version"
+          },
+          "model": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Model"
           }
         },
         "type": "object",

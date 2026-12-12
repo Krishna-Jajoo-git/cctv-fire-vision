@@ -1,33 +1,40 @@
-﻿:root {
-  --bg: #0b1117;
-  --bg-elev: #121b24;
-  --bg-elev-2: #172330;
-  --bg-muted: #0f1821;
-  --border: #223244;
-  --border-soft: #1a2735;
-  --text: #e6edf3;
-  --text-muted: #93a4b5;
-  --text-dim: #6b7f91;
-  --accent: #4da3ff;
-  --smoke: #f0b429;
-  --smoke-bg: rgba(240, 180, 41, 0.12);
-  --fire: #ff5d5d;
-  --fire-bg: rgba(255, 93, 93, 0.12);
-  --safe: #3dd68c;
-  --safe-bg: rgba(61, 214, 140, 0.1);
-  --uncertain: #a78bfa;
-  --uncertain-bg: rgba(167, 139, 250, 0.12);
-  --shadow: 0 8px 24px rgba(0, 0, 0, 0.25);
-  --radius: 10px;
-  --radius-sm: 6px;
-  --mono: ui-monospace, "SFMono-Regular", Consolas, "Liberation Mono", Menlo, monospace;
-  --sans: "Segoe UI", -apple-system, BlinkMacSystemFont, Roboto, "Helvetica Neue", Arial, sans-serif;
+﻿/* Hallmark · theme: Midnight (by request) · genre: atmospheric · scope: app · shape: app screen
+ * tokens: tailwind.config.js · faces: Mona Sans, expanded 300 for heads, 400/500 for reading
+ * pre-emit critique: P5 H4 E4 S4 R5 V4 · weakest: E — one family at two widths is the whole
+ *   system, so a stray weight or a rounded corner flattens it; radius zeroed once in the config,
+ *   heads pinned to the expanded cut below, every literal colour replaced by a token.
+ * waive 64: the measurement role is set tabular in the same face, not in a mono face.
+ * v2.0.0 */
+
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+/* Midnight's head voice. Sits after the utilities so it wins over the per-element
+   weight classes without !important. Item titles stay 500 at the normal width. */
+h1,
+.font-headline {
+  font-weight: 300;
+  font-stretch: 125%;
+  letter-spacing: -0.015em;
+}
+
+.font-title {
+  font-weight: 500;
+  font-stretch: 100%;
+}
+
+:root {
+  --color-paper: oklch(14% 0.048 264);
+  --color-paper-3: oklch(23% 0.055 264);
+  --color-ink: oklch(95% 0.016 250);
+  --color-focus: oklch(84% 0.12 228);
   color-scheme: dark;
-  font-family: var(--sans);
+  font-family: 'Mona Sans', ui-sans-serif, system-ui, sans-serif;
   font-size: 15px;
   line-height: 1.45;
-  color: var(--text);
-  background: var(--bg);
+  color: var(--color-ink);
+  background: var(--color-paper);
   text-rendering: optimizeLegibility;
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
@@ -39,13 +46,20 @@
   box-sizing: border-box;
 }
 
+html {
+  overflow-x: clip;
+}
+
+body {
+  overflow-x: clip;
+}
+
 body {
   margin: 0;
   min-width: 320px;
-  background:
-    radial-gradient(1200px 500px at 10% -10%, rgba(77, 163, 255, 0.08), transparent 60%),
-    radial-gradient(900px 400px at 90% 0%, rgba(240, 180, 41, 0.05), transparent 60%),
-    var(--bg);
+  background: var(--color-paper);
+  /* Numbers compare across the whole screen, so figures are tabular everywhere. */
+  font-variant-numeric: tabular-nums;
 }
 
 #root {
@@ -62,35 +76,82 @@ button {
   cursor: pointer;
   -webkit-tap-highlight-color: transparent;
 }
+
 button:focus-visible,
-input:focus-visible {
-  outline: 2px solid var(--accent);
+input:focus-visible,
+select:focus-visible {
+  outline: 2px solid var(--color-focus);
   outline-offset: 2px;
 }
 
-img, svg {
+button:active:not(:disabled) {
+  transform: translateY(1px);
+}
+
+button:disabled {
+  cursor: not-allowed;
+  opacity: 0.5;
+}
+
+/* Icons are the one external face; the block is sized to the em so a glyph
+   never shifts a line's height. */
+.material-symbols-outlined {
+  display: inline-block;
+  width: 1em;
+  height: 1em;
+  line-height: 1;
+  box-sizing: content-box;
+  overflow: hidden;
+  white-space: nowrap;
+  direction: ltr;
+  vertical-align: middle;
+}
+
+h1,
+h2,
+.font-headline {
+  text-wrap: balance;
+}
+
+img,
+svg {
   display: block;
 }
 
-p, h1, h2, h3, h4, h5, h6 {
+p,
+h1,
+h2,
+h3,
+h4,
+h5,
+h6 {
   margin: 0;
-}
-
-ul {
-  list-style: none;
-  margin: 0;
-  padding: 0;
 }
 
 code {
-  font-family: var(--mono);
+  font-family: inherit;
   font-size: 0.92em;
-  color: #c9d7e3;
-  background: rgba(255,255,255,0.04);
-  padding: 1px 5px;
-  border-radius: 4px;
+  color: var(--color-ink);
+  background: var(--color-paper-3);
+  padding: 0 4px;
 }
 
-.mono { font-family: var(--mono); }
-.muted { color: var(--text-muted); }
-.dim { color: var(--text-dim); }
+/* Touch screens: 44px targets, and 16px inputs so iOS does not zoom on focus. */
+@media (pointer: coarse) {
+  button,
+  input:not([type='checkbox']) {
+    min-height: 44px;
+  }
+  input:not([type='checkbox']) {
+    font-size: 16px !important;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation: none !important;
+    transition: none !important;
+  }
+}

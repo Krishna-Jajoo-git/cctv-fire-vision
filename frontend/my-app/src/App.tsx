@@ -1,9 +1,41 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { CameraCard } from './CameraCard'
+import { StatusBanners, type ActiveAlarm } from './StatusBanners'
 
 const API_BASE = (import.meta.env.VITE_API_BASE as string | undefined) || 'http://127.0.0.1:8000'
 
+// Data older than this is treated as not live (the poll runs every 1.5 s).
+const STALE_AFTER_MS = 5000
+// A manual threshold below this would alarm on almost any frame.
+const MIN_THRESHOLD = 0.05
+
+// v2: acks are keyed by event_id; the old composite keys could collide.
+const ACKED_KEY = 'cfv.acked.v2'
+const LAYOUT_KEY = 'cfv.layout'
+
+// Column count per layout. Every camera stays on the page, so none is ever hidden.
+const LAYOUTS = {
+  large: { label: 'Large', grid: 'grid-cols-1 max-w-5xl' },
+  medium: { label: '2 columns', grid: 'grid-cols-1 md:grid-cols-2' },
+  small: { label: '3 columns', grid: 'grid-cols-1 md:grid-cols-2 xl:grid-cols-3' },
+} as const
+type LayoutId = keyof typeof LAYOUTS
+
+const NAV_ITEMS = [
+  { id: 'grid', icon: 'videocam', label: 'Live cameras' },
+  { id: 'triage', icon: 'warning', label: 'Incidents' },
+  { id: 'diagnostics', icon: 'analytics', label: 'Diagnostics' },
+  { id: 'settings', icon: 'tune', label: 'Settings' },
+] as const
+
 type TabId = 'grid' | 'triage' | 'diagnostics' | 'settings'
 type AlertState = 'NO_EVENT' | 'SMOKE' | 'FIRE' | 'UNCERTAIN'
+
+/** Read the tab from the URL hash so a view can be bookmarked or linked. */
+function tabFromHash(): TabId {
+  const hash = window.location.hash.slice(1)
+  return NAV_ITEMS.some((item) => item.id === hash) ? (hash as TabId) : 'grid'
+}
 
 interface ApiStreamInfo {
   stream_id: string
@@ -36,6 +68,8 @@ interface ApiAlertEvent {
   confidence: number
   alarm_duration_sec: number
   reason: string
+  // Server-issued and stable across camera restarts, unlike frame_index.
+  event_id: string
 }
 
 interface ApiMetricsSummary {
@@ -87,35 +121,63 @@ function stateBadgeClass(state: AlertState): string {
   }
 }
 
-function stateBorderClass(state: AlertState): string {
-  switch (state) {
-    case 'FIRE':
-      return 'border-critical/80 shadow-[0_0_24px_rgba(239,68,68,0.18)]'
-    case 'SMOKE':
-      return 'border-warning/80 shadow-[0_0_24px_rgba(245,158,11,0.15)]'
-    default:
-      return 'border-dark-outline-variant'
-  }
+/**
+ * Wall clock for the top bar.
+ * Takes no inputs. Returns the time, ticking once a second so only this node
+ * re-renders instead of the whole dashboard.
+ */
+function Clock() {
+  const [now, setNow] = useState(() => new Date())
+  useEffect(() => {
+    const t = window.setInterval(() => setNow(new Date()), 1000)
+    return () => window.clearInterval(t)
+  }, [])
+  return (
+    <span className="font-mono text-[11px] text-dark-on-surface-variant tabular-nums">
+      {now.toLocaleTimeString()}
+    </span>
+  )
 }
 
-export function App() {
-  const [activeTab, setActiveTab] = useState<TabId>('grid')
+interface AppProps {
+  onSignOut: () => void
+}
+
+/**
+ * Monitoring dashboard.
+ * Inputs: a sign-out handler. Returns: the dashboard element.
+ */
+export function App({ onSignOut }: AppProps) {
+  const [activeTab, setActiveTab] = useState<TabId>(tabFromHash)
   const [streams, setStreams] = useState<ApiStreamInfo[]>([])
   const [alerts, setAlerts] = useState<ApiAlertEvent[]>([])
-  const [ackedKeys, setAckedKeys] = useState<Record<string, boolean>>({})
+  // Acknowledgements survive a page reload.
+  const [ackedKeys, setAckedKeys] = useState<Record<string, boolean>>(() => {
+    try {
+      return JSON.parse(localStorage.getItem(ACKED_KEY) ?? '{}') as Record<string, boolean>
+    } catch {
+      return {}
+    }
+  })
+  const [layout, setLayout] = useState<LayoutId>(() => {
+    const saved = localStorage.getItem(LAYOUT_KEY)
+    return saved && saved in LAYOUTS ? (saved as LayoutId) : 'medium'
+  })
+  const [showAddCamera, setShowAddCamera] = useState(false)
   const [alertFilter, setAlertFilter] = useState<'all' | 'active' | 'ack'>('all')
   const [metrics, setMetrics] = useState<ApiMetricsSummary | null>(null)
   const [config, setConfig] = useState<ApiGateConfig | null>(null)
   const [backendOnline, setBackendOnline] = useState(false)
   const [backendMode, setBackendMode] = useState<'mock' | 'live'>('mock')
   const [cudaReady, setCudaReady] = useState(false)
-  const [now, setNow] = useState(() => new Date())
+  const [modelPath, setModelPath] = useState<string | null>(null)
+  // Flipped only when the value changes, so polling never re-renders the tree.
+  const [stale, setStale] = useState(false)
 
   const [sourceInput, setSourceInput] = useState('')
   const [busy, setBusy] = useState(false)
   const [errorMsg, setErrorMsg] = useState<string | null>(null)
   const [alarmRinging, setAlarmRinging] = useState(false)
-  const [retryMap, setRetryMap] = useState<Record<string, number>>({})
 
   // Settings form state
   const [autoThreshold, setAutoThreshold] = useState(true)
@@ -125,10 +187,21 @@ export function App() {
   const [webhookInput, setWebhookInput] = useState('')
   const [saveNotice, setSaveNotice] = useState<string | null>(null)
 
+  const [saveFailed, setSaveFailed] = useState(false)
+  const [lastOkAt, setLastOkAt] = useState<number | null>(null)
+  const [lostCameras, setLostCameras] = useState<Record<string, string>>({})
+  const [soundOn, setSoundOn] = useState(false)
+
+  const knownCamerasRef = useRef<Record<string, string>>({})
+  const removedByUserRef = useRef<Set<string>>(new Set())
   const prevActiveRef = useRef<Record<string, boolean>>({})
   const alarmTimerRef = useRef<number | null>(null)
   const alarmBeepRef = useRef<number | null>(null)
   const audioCtxRef = useRef<AudioContext | null>(null)
+  const lastOkAtRef = useRef(Date.now())
+  const configLoadedRef = useRef(false)
+  // Stops a double click from sending the same mutating request twice.
+  const mutatingRef = useRef(false)
 
   const stopAlarm = useCallback(() => {
     if (alarmTimerRef.current !== null) {
@@ -177,12 +250,73 @@ export function App() {
   )
 
   useEffect(() => {
-    const t = window.setInterval(() => setNow(new Date()), 1000)
+    // Report whether the browser will actually play the alarm. setSoundOn bails
+    // out when the value is unchanged, so this does not re-render the dashboard.
+    const t = window.setInterval(() => {
+      if (!audioCtxRef.current && window.AudioContext) audioCtxRef.current = new AudioContext()
+      setSoundOn(audioCtxRef.current?.state === 'running')
+    }, 1000)
     return () => {
       window.clearInterval(t)
       stopAlarm()
     }
   }, [stopAlarm])
+
+  /** Compare a fresh camera list with the last one and record unexpected losses. Input: the list. Returns nothing. */
+  const trackCameras = useCallback((list: ApiStreamInfo[]) => {
+    const present = new Set(list.map((c) => c.stream_id))
+    const gone: Record<string, string> = {}
+    for (const [id, name] of Object.entries(knownCamerasRef.current)) {
+      if (present.has(id)) continue
+      if (!removedByUserRef.current.delete(id)) gone[id] = name
+      // Forget the alarm state so a returning camera that is on fire rings again.
+      delete prevActiveRef.current[id]
+    }
+    knownCamerasRef.current = Object.fromEntries(list.map((c) => [c.stream_id, c.name]))
+    setLostCameras((prev) => {
+      const next = { ...prev, ...gone }
+      for (const id of present) delete next[id]
+      return next
+    })
+  }, [])
+
+  useEffect(() => {
+    localStorage.setItem(ACKED_KEY, JSON.stringify(ackedKeys))
+  }, [ackedKeys])
+
+  useEffect(() => {
+    localStorage.setItem(LAYOUT_KEY, layout)
+  }, [layout])
+
+  // Keep the URL and the visible tab in step, both ways.
+  useEffect(() => {
+    const onHash = () => setActiveTab(tabFromHash())
+    window.addEventListener('hashchange', onHash)
+    return () => window.removeEventListener('hashchange', onHash)
+  }, [])
+
+  useEffect(() => {
+    if (window.location.hash.slice(1) !== activeTab) {
+      window.history.replaceState(null, '', `#${activeTab}`)
+    }
+  }, [activeTab])
+
+  /** Unlock browser audio from a click and play one short test beep. Returns nothing. */
+  async function handleTestSound() {
+    if (!window.AudioContext) return
+    const ctx = audioCtxRef.current ?? new AudioContext()
+    audioCtxRef.current = ctx
+    await ctx.resume()
+    const osc = ctx.createOscillator()
+    const gain = ctx.createGain()
+    gain.gain.setValueAtTime(0.14, ctx.currentTime)
+    osc.frequency.setValueAtTime(880, ctx.currentTime)
+    osc.connect(gain)
+    gain.connect(ctx.destination)
+    osc.start()
+    osc.stop(ctx.currentTime + 0.2)
+    setSoundOn(ctx.state === 'running')
+  }
 
   const loadConfig = useCallback(async () => {
     try {
@@ -195,6 +329,7 @@ export function App() {
         setSmokeThr(c.smoke_threshold.toFixed(2))
         setUseProto(c.use_prototype_duration)
         setWebhookInput(c.webhook_url ?? '')
+        configLoadedRef.current = true
       }
     } catch {
       // Ignore transient errors
@@ -210,11 +345,16 @@ export function App() {
         fetch(`${API_BASE}/api/v1/metrics/summary`),
       ])
 
-      if (hRes.ok) {
-        const h = (await hRes.json()) as { mode: 'mock' | 'live'; cuda: boolean }
-        setBackendOnline(true)
-        setBackendMode(h.mode)
-        setCudaReady(h.cuda)
+      const health = hRes.ok
+        ? ((await hRes.json()) as { mode: 'mock' | 'live'; cuda: boolean; model?: string | null })
+        : null
+      setBackendOnline(health !== null)
+      if (health) {
+        setBackendMode(health.mode)
+        setCudaReady(health.cuda)
+        setModelPath(health.model ?? null)
+        // The config is read once, but retried until the backend answers.
+        if (!configLoadedRef.current) void loadConfig()
       }
 
       if (sRes.ok) {
@@ -223,11 +363,20 @@ export function App() {
           const was = prevActiveRef.current[cam.stream_id] ?? false
           if (cam.alert_active && !was) {
             triggerAlarm(cam.alarm_duration_sec)
+            // Fullscreen would hide the fire banner, so leave it when an alarm starts.
+            if (document.fullscreenElement) void document.exitFullscreen()
           }
           prevActiveRef.current[cam.stream_id] = cam.alert_active
         }
+        trackCameras(list)
         setStreams(list)
+        lastOkAtRef.current = Date.now()
+        setLastOkAt(lastOkAtRef.current)
       }
+
+      // One dropped poll is normal; five seconds of silence is stale.
+      if (hRes.ok && sRes.ok) setStale(false)
+      else if (Date.now() - lastOkAtRef.current > STALE_AFTER_MS) setStale(true)
 
       if (aRes.ok) {
         const raw = (await aRes.json()) as ApiAlertEvent[]
@@ -240,17 +389,25 @@ export function App() {
     } catch {
       setBackendOnline(false)
     }
-  }, [triggerAlarm])
+  }, [triggerAlarm, trackCameras, loadConfig])
 
   useEffect(() => {
     const initTimer = window.setTimeout(() => {
       void loadConfig()
       void pollBackend()
     }, 0)
+    // shortcut: browsers throttle timers in a hidden tab to about once a minute,
+    // so an alarm can be late while this tab is in the background. Catch up on
+    // return; a desktop client or a server push is the real fix.
     const id = window.setInterval(() => void pollBackend(), 1500)
+    const onVisible = () => {
+      if (document.visibilityState === 'visible') void pollBackend()
+    }
+    document.addEventListener('visibilitychange', onVisible)
     return () => {
       window.clearTimeout(initTimer)
       window.clearInterval(id)
+      document.removeEventListener('visibilitychange', onVisible)
     }
   }, [loadConfig, pollBackend])
 
@@ -293,35 +450,86 @@ export function App() {
     }
   }
 
+  /** Disconnect a camera after confirmation. Input: its stream id. Returns nothing. */
   async function handleDisconnect(streamId: string) {
+    if (mutatingRef.current) return
+    if (!window.confirm(`Stop monitoring ${streamId}?`)) return
+    mutatingRef.current = true
+    // Marked before the request so a poll in between does not report it as lost.
+    removedByUserRef.current.add(streamId)
     try {
-      await fetch(`${API_BASE}/api/v1/streams/${encodeURIComponent(streamId)}`, { method: 'DELETE' })
+      const res = await fetch(`${API_BASE}/api/v1/streams/${encodeURIComponent(streamId)}`, {
+        method: 'DELETE',
+      })
+      if (!res.ok) removedByUserRef.current.delete(streamId)
       await pollBackend()
     } catch {
+      removedByUserRef.current.delete(streamId)
       setErrorMsg(`Cannot reach backend at ${API_BASE}`)
+    } finally {
+      mutatingRef.current = false
     }
   }
 
+  /** Disconnect every camera after one confirmation, which releases the devices. Returns nothing. */
+  async function handleStopAll() {
+    if (mutatingRef.current) return
+    if (!window.confirm(`Stop all ${streams.length} cameras? Fire monitoring will stop.`)) return
+    mutatingRef.current = true
+    setErrorMsg(null)
+    for (const { stream_id } of streams) {
+      removedByUserRef.current.add(stream_id)
+      try {
+        const res = await fetch(`${API_BASE}/api/v1/streams/${encodeURIComponent(stream_id)}`, { method: 'DELETE' })
+        if (!res.ok) throw new Error('disconnect failed')
+      } catch {
+        removedByUserRef.current.delete(stream_id)
+        setErrorMsg(`Could not stop ${stream_id}.`)
+      }
+    }
+    await pollBackend()
+    mutatingRef.current = false
+  }
+
+  /** Reset one camera's persistence gate. Input: its stream id. Returns nothing. */
   async function handleResetGate(streamId: string) {
+    if (mutatingRef.current) return
+    mutatingRef.current = true
     try {
-      await fetch(`${API_BASE}/api/v1/streams/${encodeURIComponent(streamId)}/reset`, { method: 'POST' })
+      const res = await fetch(`${API_BASE}/api/v1/streams/${encodeURIComponent(streamId)}/reset`, {
+        method: 'POST',
+      })
+      if (!res.ok) setErrorMsg(`Could not reset the gate on ${streamId}.`)
       await pollBackend()
     } catch {
       setErrorMsg(`Cannot reach backend at ${API_BASE}`)
+    } finally {
+      mutatingRef.current = false
     }
   }
 
+  /** Validate and save the gate settings. Input: the submit event. Returns nothing. */
   async function handleSaveConfig(e: React.FormEvent) {
     e.preventDefault()
+    // Never write the form defaults over a config that never loaded.
+    if (!config) return
     setSaveNotice(null)
+    setSaveFailed(false)
+    // Number('') is 0, so blank or tiny manual thresholds must be rejected here.
+    const invalid = (v: string) => v.trim() === '' || !(Number(v) >= MIN_THRESHOLD && Number(v) <= 1)
+    if (!autoThreshold && (invalid(fireThr) || invalid(smokeThr))) {
+      setSaveFailed(true)
+      setSaveNotice(`Not saved. Enter both thresholds, between ${MIN_THRESHOLD} and 1.`)
+      return
+    }
     try {
       const res = await fetch(`${API_BASE}/api/v1/config`, {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           auto_threshold: autoThreshold,
-          fire_threshold: Number(fireThr),
-          smoke_threshold: Number(smokeThr),
+          // In auto mode the manual fields are ignored, so they are not sent.
+          ...(autoThreshold ? {} : { fire_threshold: Number(fireThr), smoke_threshold: Number(smokeThr) }),
           use_prototype_duration: useProto,
           webhook_url: webhookInput,
         }),
@@ -331,9 +539,11 @@ export function App() {
         setConfig(updated)
         setSaveNotice(`Saved (alarm duration: ${updated.alarm_duration_sec}s)`)
       } else {
+        setSaveFailed(true)
         setSaveNotice('Failed to save settings.')
       }
     } catch {
+      setSaveFailed(true)
       setSaveNotice(`Cannot reach backend at ${API_BASE}`)
     }
   }
@@ -353,12 +563,13 @@ export function App() {
     a.href = url
     a.download = `cctv-fire-telemetry-${Date.now()}.json`
     a.click()
-    URL.revokeObjectURL(url)
+    // Revoking synchronously cancels the download in Safari and Firefox.
+    window.setTimeout(() => URL.revokeObjectURL(url), 1000)
   }
 
   const unackedCount = useMemo(
     () =>
-      alerts.filter((a) => !ackedKeys[`${a.stream_id}-${a.frame_index}-${a.timestamp_sec}`]).length,
+      alerts.filter((a) => !ackedKeys[a.event_id]).length,
     [alerts, ackedKeys],
   )
 
@@ -374,20 +585,30 @@ export function App() {
     [streams],
   )
 
-  const pageTitle =
-    activeTab === 'grid'
-      ? 'Live Camera Grid & PersistenceGate'
-      : activeTab === 'triage'
-        ? 'Incident Triage & Alert Queue'
-        : activeTab === 'diagnostics'
-          ? 'Model Spatiotemporal Diagnostics'
-          : 'Camera Zones & Threshold Settings'
+  const activeAlarms: ActiveAlarm[] = streams
+    .filter((s) => s.alert_active)
+    .map((s) => ({
+      id: s.stream_id,
+      name: s.name,
+      kind: toAlertState(s.state) === 'SMOKE' ? 'SMOKE' : 'FIRE',
+      since: s.last_event,
+    }))
+
+  // A background tab only shows its title, so the alarm has to reach it there.
+  useEffect(() => {
+    document.title =
+      activeAlarms.length > 0
+        ? `ALARM: ${activeAlarms.length} active, CCTV Fire Vision`
+        : 'CCTV Fire Vision: spatiotemporal fire and smoke monitoring'
+  }, [activeAlarms.length])
+
+  const pageTitle = NAV_ITEMS.find((item) => item.id === activeTab)?.label
 
   return (
-    <div className="min-h-screen flex bg-dark-surface text-dark-on-surface font-body">
+    <div className="min-h-dvh flex flex-col lg:flex-row bg-dark-surface text-dark-on-surface font-body">
       {/* Persistent Left Navigation Rail */}
-      <aside className="w-64 shrink-0 min-h-screen bg-dark-surface-container-low border-r border-dark-outline-variant flex flex-col justify-between p-4">
-        <div className="flex flex-col gap-6">
+      <aside className="w-full lg:w-64 shrink-0 lg:h-dvh lg:sticky lg:top-0 lg:overflow-y-auto bg-dark-surface-container-low border-b lg:border-b-0 lg:border-r border-dark-outline-variant flex flex-col justify-between gap-4 p-3 lg:p-4">
+        <div className="flex flex-col gap-3 lg:gap-6">
           <div className="flex items-center gap-2 px-1">
             <div className="w-9 h-9 rounded-lg bg-dark-primary-container text-dark-on-primary-container flex items-center justify-center shrink-0">
               <span className="material-symbols-outlined text-lg" aria-hidden="true">
@@ -399,84 +620,58 @@ export function App() {
                 CCTV Fire Vision
               </span>
               <span className="font-mono text-[11px] text-dark-on-surface-variant">
-                YOLO11s · ConvLSTM
+                YOLO11s and ConvLSTM
               </span>
             </div>
           </div>
 
-          <nav aria-label="Primary" className="flex flex-col gap-1">
-            <button
-              type="button"
-              onClick={() => setActiveTab('grid')}
-              className={`flex items-center justify-between gap-2 px-3 py-2.5 rounded-lg text-[13px] font-semibold transition-colors ${
-                activeTab === 'grid'
-                  ? 'bg-dark-surface-container-high text-dark-tertiary'
-                  : 'text-dark-on-surface-variant hover:bg-dark-surface-container hover:text-dark-on-surface'
-              }`}
-            >
-              <span className="flex items-center gap-2.5">
-                <span className="material-symbols-outlined text-[18px]">videocam</span>
-                <span>Live Camera Grid</span>
-              </span>
-              <span className="font-mono text-[11px] px-1.5 py-0.5 rounded bg-dark-surface-container">
-                {streams.length}
-              </span>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => setActiveTab('triage')}
-              className={`flex items-center justify-between gap-2 px-3 py-2.5 rounded-lg text-[13px] font-semibold transition-colors ${
-                activeTab === 'triage'
-                  ? 'bg-dark-surface-container-high text-dark-tertiary'
-                  : 'text-dark-on-surface-variant hover:bg-dark-surface-container hover:text-dark-on-surface'
-              }`}
-            >
-              <span className="flex items-center gap-2.5">
-                <span className="material-symbols-outlined text-[18px]">warning</span>
-                <span>Incident Triage</span>
-              </span>
-              {unackedCount > 0 && (
-                <span className="inline-flex items-center justify-center min-w-5 h-5 px-1.5 rounded-full bg-dark-primary-container text-dark-on-primary-container font-mono text-[11px]">
-                  {unackedCount}
+          <nav aria-label="Primary" className="grid grid-cols-2 sm:grid-cols-4 lg:flex lg:flex-col gap-1">
+            {NAV_ITEMS.map((item) => (
+              <button
+                key={item.id}
+                type="button"
+                onClick={() => setActiveTab(item.id)}
+                aria-current={activeTab === item.id ? 'page' : undefined}
+                className={`flex items-center justify-between gap-2 px-3 py-2.5 rounded-lg text-[13px] font-semibold transition-colors ${
+                  activeTab === item.id
+                    ? 'bg-dark-surface-container-high text-dark-tertiary'
+                    : 'text-dark-on-surface-variant hover:bg-dark-surface-container hover:text-dark-on-surface'
+                }`}
+              >
+                <span className="flex items-center gap-2.5">
+                  <span className="material-symbols-outlined text-[18px]" aria-hidden="true">
+                    {item.icon}
+                  </span>
+                  <span>{item.label}</span>
                 </span>
-              )}
-            </button>
-
-            <button
-              type="button"
-              onClick={() => setActiveTab('diagnostics')}
-              className={`flex items-center justify-between gap-2 px-3 py-2.5 rounded-lg text-[13px] font-semibold transition-colors ${
-                activeTab === 'diagnostics'
-                  ? 'bg-dark-surface-container-high text-dark-tertiary'
-                  : 'text-dark-on-surface-variant hover:bg-dark-surface-container hover:text-dark-on-surface'
-              }`}
-            >
-              <span className="flex items-center gap-2.5">
-                <span className="material-symbols-outlined text-[18px]">analytics</span>
-                <span>Model Diagnostics</span>
-              </span>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => setActiveTab('settings')}
-              className={`flex items-center justify-between gap-2 px-3 py-2.5 rounded-lg text-[13px] font-semibold transition-colors ${
-                activeTab === 'settings'
-                  ? 'bg-dark-surface-container-high text-dark-tertiary'
-                  : 'text-dark-on-surface-variant hover:bg-dark-surface-container hover:text-dark-on-surface'
-              }`}
-            >
-              <span className="flex items-center gap-2.5">
-                <span className="material-symbols-outlined text-[18px]">tune</span>
-                <span>Zones &amp; Thresholds</span>
-              </span>
-            </button>
+                {item.id === 'grid' && (
+                  <span className="font-mono text-[11px] px-1.5 py-0.5 rounded bg-dark-surface-container">
+                    {streams.length}
+                  </span>
+                )}
+                {item.id === 'triage' && unackedCount > 0 && (
+                  <span className="inline-flex items-center justify-center min-w-5 h-5 px-1.5 rounded-full bg-dark-primary-container text-dark-on-primary-container font-mono text-[11px]">
+                    {unackedCount}
+                  </span>
+                )}
+              </button>
+            ))}
           </nav>
 
+          <button
+            type="button"
+            onClick={() => setShowAddCamera((open) => !open)}
+            aria-expanded={showAddCamera}
+            className="lg:hidden rounded-lg border border-dark-outline-variant px-3 py-2 text-[13px] font-semibold"
+          >
+            {showAddCamera ? 'Hide camera setup' : 'Add camera'}
+          </button>
+
           {/* Dynamic Camera Connection Controls */}
-          <div className="rounded-lg bg-dark-surface-container border border-dark-outline-variant p-3 flex flex-col gap-2.5">
-            <span className="font-label text-[11px] font-semibold uppercase tracking-wider text-dark-on-surface-variant">
+          <div
+            className={`${showAddCamera ? 'flex' : 'hidden'} lg:flex rounded-lg bg-dark-surface-container border border-dark-outline-variant p-3 flex-col gap-2.5`}
+          >
+            <span className="font-label text-[11px] font-semibold text-dark-on-surface-variant">
               Add Camera / Phone
             </span>
             <button
@@ -485,7 +680,9 @@ export function App() {
               disabled={busy}
               className="w-full py-1.5 px-2.5 rounded bg-dark-surface-container-high hover:bg-dark-surface-container-highest text-dark-on-surface text-[12px] font-semibold flex items-center justify-center gap-1.5 border border-dark-outline-variant/60"
             >
-              <span className="material-symbols-outlined text-[16px]">usb</span>
+              <span className="material-symbols-outlined text-[16px]" aria-hidden="true">
+                usb
+              </span>
               <span>{busy ? 'Scanning...' : 'Scan USB Cameras'}</span>
             </button>
             <div className="grid grid-cols-4 gap-1">
@@ -508,9 +705,10 @@ export function App() {
             <form onSubmit={handleConnect} className="flex gap-1.5">
               <input
                 type="text"
+                aria-label="Camera number or video address"
                 value={sourceInput}
                 onChange={(e) => setSourceInput(e.target.value)}
-                placeholder="1, http://ip:8080/video"
+                placeholder="0 or http://ip:8080/video"
                 className="flex-1 min-w-0 rounded bg-dark-surface-container-lowest border border-dark-outline-variant px-2 py-1 text-[12px] text-dark-on-surface font-mono focus:outline-none focus:border-dark-tertiary"
               />
               <button
@@ -521,16 +719,20 @@ export function App() {
                 Add
               </button>
             </form>
-            {errorMsg && <p className="text-[11px] text-critical">{errorMsg}</p>}
+            {errorMsg && (
+              <p role="alert" className="text-[12px] text-critical">
+                {errorMsg}
+              </p>
+            )}
           </div>
         </div>
 
         {/* System Health Footer */}
-        <div className="rounded-lg bg-dark-surface-container border border-dark-outline-variant p-3 flex flex-col gap-1.5">
+        <div className="hidden lg:flex rounded-lg bg-dark-surface-container border border-dark-outline-variant p-3 flex-col gap-1.5">
           <div className="flex items-center justify-between">
             <span className="text-[11px] font-semibold text-dark-on-surface-variant">PIPELINE</span>
-            <span className={`font-mono text-[11px] ${backendOnline ? 'text-success' : 'text-critical'}`}>
-              {backendOnline ? `${backendMode.toUpperCase()} · ONLINE` : 'OFFLINE'}
+            <span className={`font-mono text-[11px] ${backendOnline && !stale ? 'text-success' : 'text-critical'}`}>
+              {backendOnline && !stale ? `${backendMode.toUpperCase()}, online` : 'OFFLINE'}
             </span>
           </div>
           <div className="flex items-center justify-between">
@@ -551,28 +753,35 @@ export function App() {
       {/* Main Workspace */}
       <div className="flex-1 flex flex-col min-w-0">
         {/* Top Telemetry Bar */}
-        <header className="h-14 px-6 bg-dark-surface-container-low border-b border-dark-outline-variant flex items-center justify-between gap-4 shrink-0">
+        <header className="min-h-14 px-3 lg:px-6 py-2 bg-dark-surface-container-low border-b border-dark-outline-variant flex flex-wrap items-center justify-between gap-3 shrink-0">
           <div className="flex items-center gap-4 min-w-0">
             <h1 className="font-headline text-[18px] font-semibold text-dark-on-surface truncate">
               {pageTitle}
             </h1>
-            <span className="font-mono text-[11px] text-dark-on-surface-variant tabular-nums">
-              {now.toLocaleTimeString()}
-            </span>
+            <Clock />
           </div>
 
-          <div className="flex items-center gap-3">
+          <div className="flex flex-wrap items-center gap-2">
             {alarmRinging && (
               <button
                 type="button"
                 onClick={stopAlarm}
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded bg-critical text-white text-[12px] font-semibold animate-pulse"
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded bg-critical text-on-critical text-[12px] font-semibold whitespace-nowrap animate-pulse"
               >
                 <span className="material-symbols-outlined text-[16px]">notifications_off</span>
                 <span>Silence Alarm</span>
               </button>
             )}
-            <div className="hidden md:flex items-center gap-2 px-3 py-1.5 rounded bg-dark-surface-container border border-dark-outline-variant font-mono text-[11px]">
+            <button
+              type="button"
+              onClick={handleTestSound}
+              className={`px-3 py-1.5 rounded border text-[12px] font-semibold whitespace-nowrap ${
+                soundOn ? 'border-dark-outline-variant' : 'border-warning bg-warning text-on-warning'
+              }`}
+            >
+              {soundOn ? 'Test alarm sound' : 'Enable alarm sound'}
+            </button>
+            <div className="hidden xl:flex items-center gap-2 px-3 py-1.5 rounded bg-dark-surface-container border border-dark-outline-variant font-mono text-[11px]">
               <span className="text-dark-tertiary">YOLO11s: {meanLatency} ms</span>
               <span className="text-dark-outline-variant">|</span>
               <span>Gate: {config ? `${config.n_of_m_required}-of-${config.n_of_m_window}` : '3-of-5'}</span>
@@ -582,16 +791,37 @@ export function App() {
             <button
               type="button"
               onClick={handleExportTelemetry}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded bg-dark-tertiary-container text-dark-on-tertiary-container text-[13px] font-semibold hover:opacity-90"
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded bg-dark-tertiary-container text-dark-on-tertiary-container text-[13px] font-semibold whitespace-nowrap hover:opacity-90"
             >
-              <span className="material-symbols-outlined text-[17px]">download</span>
+              <span className="material-symbols-outlined text-[17px]" aria-hidden="true">
+                download
+              </span>
               <span>Export Telemetry</span>
+            </button>
+            <button
+              type="button"
+              onClick={onSignOut}
+              className="px-3 py-1.5 rounded border border-dark-outline-variant text-[12px] font-semibold whitespace-nowrap"
+            >
+              Sign out
             </button>
           </div>
         </header>
 
+        <StatusBanners
+          alarms={activeAlarms}
+          soundOff={!soundOn}
+          onEnableSound={handleTestSound}
+          stale={stale}
+          lastUpdate={lastOkAt ? new Date(lastOkAt).toLocaleTimeString() : null}
+          detectionOff={backendOnline && backendMode === 'mock'}
+          lostCameras={Object.values(lostCameras)}
+          onDismissLost={() => setLostCameras({})}
+          onViewCameras={() => setActiveTab('grid')}
+        />
+
         {/* Tab Views */}
-        <main className="flex-1 p-6 flex flex-col gap-6 overflow-y-auto">
+        <main className="flex-1 p-3 lg:p-6 flex flex-col gap-4 lg:gap-6">
           {activeTab === 'grid' && (
             <>
               {/* KPI Summary Strip */}
@@ -599,11 +829,13 @@ export function App() {
                 <div className="rounded-xl bg-dark-surface-container border border-dark-outline-variant p-4">
                   <p className="text-[12px] text-dark-on-surface-variant">Connected Cameras</p>
                   <p className="font-headline text-2xl font-bold mt-1 tabular-nums">{streams.length}</p>
-                  <p className="font-mono text-[11px] text-success mt-1">Dynamic slots only</p>
+                  <p className="font-mono text-[11px] text-dark-on-surface-variant mt-1">
+                    {streams.length ? (stale ? 'Last known' : 'Connected now') : 'Nothing monitored'}
+                  </p>
                 </div>
                 <div className="rounded-xl bg-dark-surface-container border border-dark-outline-variant p-4">
                   <p className="text-[12px] text-dark-on-surface-variant">Active Alerts</p>
-                  <p className="font-headline text-2xl font-bold mt-1 text-critical tabular-nums">
+                  <p className={`font-headline text-2xl font-bold mt-1 tabular-nums ${activeAlertsCount ? 'text-critical' : ''}`}>
                     {activeAlertsCount}
                   </p>
                   <p className="font-mono text-[11px] text-dark-on-surface-variant mt-1">
@@ -612,16 +844,18 @@ export function App() {
                 </div>
                 <div className="rounded-xl bg-dark-surface-container border border-dark-outline-variant p-4">
                   <p className="text-[12px] text-dark-on-surface-variant">Mean Inference</p>
-                  <p className="font-headline text-2xl font-bold mt-1 tabular-nums">{meanLatency} ms</p>
+                  <p className="font-headline text-2xl font-bold mt-1 tabular-nums">
+                    {streams.length ? `${meanLatency} ms` : '—'}
+                  </p>
                   <p className="font-mono text-[11px] text-dark-tertiary mt-1">Target &lt; 80 ms</p>
                 </div>
                 <div className="rounded-xl bg-dark-surface-container border border-dark-outline-variant p-4">
                   <p className="text-[12px] text-dark-on-surface-variant">Alarm Duration</p>
                   <p className="font-headline text-2xl font-bold mt-1 tabular-nums">
-                    {config ? `${config.alarm_duration_sec}s` : '5s'}
+                    {config ? `${config.alarm_duration_sec}s` : '—'}
                   </p>
                   <p className="font-mono text-[11px] text-dark-on-surface-variant mt-1">
-                    {config?.use_prototype_duration ? 'Prototype mode' : 'Default 2-min'}
+                    {config ? (config.use_prototype_duration ? 'Prototype mode' : 'Default 2-min') : 'Not loaded'}
                   </p>
                 </div>
               </section>
@@ -629,13 +863,16 @@ export function App() {
               {/* Dynamic Camera Grid: 0 = empty state, 1 = single card, 2+ = multi-column */}
               {streams.length === 0 ? (
                 <section className="flex-1 min-h-[380px] rounded-xl bg-dark-surface-container border border-dashed border-dark-outline-variant flex flex-col items-center justify-center p-8 text-center gap-3">
-                  <span className="material-symbols-outlined text-4xl text-dark-tertiary">
+                  <span
+                    className="material-symbols-outlined text-4xl text-dark-tertiary"
+                    aria-hidden="true"
+                  >
                     videocam_off
                   </span>
                   <h2 className="font-headline text-lg font-semibold">No cameras connected</h2>
                   <p className="text-[13px] text-dark-on-surface-variant max-w-md">
                     Connect your phone via <strong>Iriun / DroidCam</strong> (USB) or{' '}
-                    <strong>IP Webcam</strong> (<code>http://&lt;phone-ip&gt;:8080/video</code>) using the left sidebar. Only active cameras appear here.
+                    <strong>IP Webcam</strong> (<code>http://&lt;phone-ip&gt;:8080/video</code>) using Add camera. Only connected cameras appear here.
                   </p>
                   <button
                     type="button"
@@ -647,124 +884,50 @@ export function App() {
                   </button>
                 </section>
               ) : (
-                <section
-                  className={`grid gap-5 ${
-                    streams.length === 1 ? 'grid-cols-1 max-w-4xl' : 'grid-cols-1 xl:grid-cols-2'
-                  }`}
-                >
-                  {streams.map((cam) => {
-                    const st = toAlertState(cam.state)
-                    return (
-                      <article
-                        key={`${cam.video_url}-${retryMap[cam.stream_id] ?? 0}`}
-                        className={`rounded-xl bg-dark-surface-container border overflow-hidden flex flex-col ${stateBorderClass(st)}`}
-                      >
-                        <div className="px-4 py-3 border-b border-dark-outline-variant/60 flex items-center justify-between gap-3">
-                          <div className="min-w-0">
-                            <div className="flex items-center gap-2">
-                              <span className="font-title text-[15px] font-semibold truncate">
-                                {cam.name}
-                              </span>
-                              <span
-                                className={`px-2 py-0.5 rounded text-[11px] font-mono font-semibold ${stateBadgeClass(st)}`}
-                              >
-                                {st}
-                              </span>
-                            </div>
-                            <p className="font-mono text-[11px] text-dark-on-surface-variant truncate">
-                              {cam.stream_id} · src={cam.source} ({cam.source_type.toUpperCase()})
-                            </p>
-                          </div>
-
-                          <div className="flex items-center gap-2 shrink-0">
-                            <button
-                              type="button"
-                              onClick={() =>
-                                setRetryMap((prev) => ({
-                                  ...prev,
-                                  [cam.stream_id]: (prev[cam.stream_id] ?? 0) + 1,
-                                }))
-                              }
-                              className="px-2.5 py-1 rounded bg-dark-surface-container-high text-[11px] font-semibold hover:opacity-90"
-                            >
-                              Reload
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => handleResetGate(cam.stream_id)}
-                              className="px-2.5 py-1 rounded bg-dark-surface-container-high text-[11px] font-semibold hover:opacity-90"
-                            >
-                              Reset Gate
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => handleDisconnect(cam.stream_id)}
-                              className="px-2.5 py-1 rounded bg-critical/20 text-critical text-[11px] font-semibold hover:bg-critical/30"
-                            >
-                              Disconnect
-                            </button>
-                          </div>
-                        </div>
-
-                        <div className="relative w-full aspect-video bg-dark-surface-container-lowest">
-                          <img
-                            key={`${cam.video_url}-${retryMap[cam.stream_id] ?? 0}`}
-                            src={`${API_BASE}${cam.video_url}&retry=${retryMap[cam.stream_id] ?? 0}`}
-                            onError={() => {
-                              window.setTimeout(() => {
-                                setRetryMap((prev) => ({
-                                  ...prev,
-                                  [cam.stream_id]: (prev[cam.stream_id] ?? 0) + 1,
-                                }))
-                              }, 600)
-                            }}
-                            alt={`${cam.name} live feed`}
-                            className="w-full h-full object-contain block"
-                          />
-                          <div className="absolute top-3 left-3 right-3 flex justify-between pointer-events-none">
-                            <span className="px-2 py-1 rounded bg-black/65 font-mono text-[11px] text-white">
-                              {cam.stream_id} · {cam.status}
-                            </span>
-                            <span className="px-2 py-1 rounded bg-black/65 font-mono text-[11px] text-white">
-                              {cam.inference_latency_ms} ms
-                            </span>
-                          </div>
-                        </div>
-
-                        <div className="px-4 py-3 bg-dark-surface-container-low flex items-center justify-between gap-4">
-                          <div className="flex items-center gap-2">
-                            <span className="text-[11px] text-dark-on-surface-variant">
-                              Persistence ({cam.window_hits}/{cam.window_size})
-                            </span>
-                            <div className="flex gap-1">
-                              {Array.from({ length: cam.window_size }).map((_, i) => (
-                                <span
-                                  key={i}
-                                  className={`w-4 h-2 rounded-sm ${
-                                    i < cam.window_hits
-                                      ? st === 'FIRE'
-                                        ? 'bg-critical'
-                                        : 'bg-warning'
-                                      : 'bg-dark-surface-container-highest'
-                                  }`}
-                                />
-                              ))}
-                            </div>
-                          </div>
-                          <div className="flex items-center gap-4 font-mono text-[12px]">
-                            <span>Conf: {Math.round(cam.confidence * 100)}%</span>
-                            <span className="text-dark-tertiary">
-                              {cam.auto_threshold ? 'Auto' : 'Manual'} Thr: F={cam.effective_fire_threshold.toFixed(2)} / S={cam.effective_smoke_threshold.toFixed(2)}
-                            </span>
-                            <span className="text-dark-on-surface-variant">
-                              Last: {cam.last_event ?? '—'}
-                            </span>
-                          </div>
-                        </div>
-                      </article>
-                    )
-                  })}
-                </section>
+                <>
+                  <div className="flex flex-wrap items-center justify-between gap-3">
+                    <div role="group" aria-label="Grid layout" className="hidden md:flex gap-2">
+                      {(Object.keys(LAYOUTS) as LayoutId[]).map((id) => (
+                        <button
+                          key={id}
+                          type="button"
+                          onClick={() => setLayout(id)}
+                          aria-pressed={layout === id}
+                          className={`px-3 py-1.5 rounded-lg text-[12px] font-semibold ${
+                            layout === id
+                              ? 'bg-dark-tertiary-container text-dark-on-tertiary-container'
+                              : 'bg-dark-surface-container-high text-dark-on-surface-variant'
+                          }`}
+                        >
+                          {LAYOUTS[id].label}
+                        </button>
+                      ))}
+                    </div>
+                    <button
+                      type="button"
+                      onClick={handleStopAll}
+                      className="ml-auto px-3 py-1.5 rounded-lg border border-critical text-critical text-[12px] font-semibold hover:bg-critical/20"
+                    >
+                      Stop all cameras
+                    </button>
+                  </div>
+                  <section
+                    aria-label="Camera wall"
+                    className={`grid gap-4 items-start ${LAYOUTS[layout].grid} ${stale ? 'opacity-60' : ''}`}
+                  >
+                    {streams.map((cam) => (
+                      <CameraCard
+                        key={cam.video_url}
+                        cam={cam}
+                        apiBase={API_BASE}
+                        state={toAlertState(cam.state)}
+                        stale={stale}
+                        onResetGate={handleResetGate}
+                        onDisconnect={handleDisconnect}
+                      />
+                    ))}
+                  </section>
+                </>
               )}
             </>
           )}
@@ -778,39 +941,49 @@ export function App() {
                       key={f}
                       type="button"
                       onClick={() => setAlertFilter(f)}
+                      aria-pressed={alertFilter === f}
                       className={`px-3 py-1.5 rounded-lg text-[12px] font-semibold capitalize ${
                         alertFilter === f
                           ? 'bg-dark-tertiary-container text-dark-on-tertiary-container'
                           : 'bg-dark-surface-container-high text-dark-on-surface-variant'
                       }`}
                     >
-                      {f === 'ack' ? 'Acknowledged' : f}
+                      {f === 'ack' ? 'Acknowledged' : f === 'active' ? 'Unacknowledged' : 'All'}
                     </button>
                   ))}
                 </div>
                 <button
                   type="button"
+                  disabled={unackedCount === 0}
                   onClick={() => {
+                    if (!window.confirm(`Acknowledge all ${unackedCount} incidents?`)) return
                     const next: Record<string, boolean> = {}
                     alerts.forEach((a) => {
-                      next[`${a.stream_id}-${a.frame_index}-${a.timestamp_sec}`] = true
+                      next[a.event_id] = true
                     })
                     setAckedKeys(next)
                   }}
-                  className="px-3 py-1.5 rounded-lg bg-dark-surface-container-high text-[12px] font-semibold"
+                  className="px-3 py-1.5 rounded-lg bg-dark-surface-container-high text-[12px] font-semibold disabled:opacity-50"
                 >
-                  Acknowledge All
+                  Acknowledge all
                 </button>
               </div>
 
               {alerts.length === 0 ? (
                 <p className="text-[13px] text-dark-on-surface-variant py-8 text-center">
-                  No confirmed FIRE or SMOKE incidents recorded yet.
+                  {stale
+                    ? 'Cannot reach the backend, so the incident history is unknown.'
+                    : 'No confirmed FIRE or SMOKE incidents recorded yet.'}
+                </p>
+              ) : (alertFilter === 'active' && unackedCount === 0) ||
+                (alertFilter === 'ack' && unackedCount === alerts.length) ? (
+                <p className="text-[13px] text-dark-on-surface-variant py-8 text-center">
+                  No incidents match this filter.
                 </p>
               ) : (
                 <div className="flex flex-col gap-2.5">
                   {alerts
-                    .map((a) => ({ a, key: `${a.stream_id}-${a.frame_index}-${a.timestamp_sec}` }))
+                    .map((a) => ({ a, key: a.event_id }))
                     .filter(({ key }) =>
                       alertFilter === 'all'
                         ? true
@@ -835,11 +1008,11 @@ export function App() {
                               {st}
                             </span>
                             <div className="min-w-0">
-                              <p className="text-[13px] font-semibold truncate">
-                                {a.stream_id} — {a.reason}
+                              <p className="text-[13px] font-semibold break-words">
+                                {a.stream_id}: {a.reason}
                               </p>
                               <p className="font-mono text-[11px] text-dark-on-surface-variant">
-                                t={a.timestamp_sec.toFixed(1)}s · conf={Math.round(a.confidence * 100)}% · alarm={a.alarm_duration_sec}s
+                                {a.timestamp_sec.toFixed(1)}s after camera start, confidence {Math.round(a.confidence * 100)}%
                               </p>
                             </div>
                           </div>
@@ -869,8 +1042,8 @@ export function App() {
                 <p className="font-headline text-xl font-bold mt-1">
                   {backendMode.toUpperCase()} ({cudaReady ? 'CUDA GPU' : 'CPU'})
                 </p>
-                <p className="font-mono text-[11px] text-dark-tertiary mt-1">
-                  YOLO11s: outputs/weights/yolo11s_fire_smoke.pt
+                <p className="font-mono text-[11px] text-dark-tertiary mt-1 break-all">
+                  {modelPath ?? 'No checkpoint loaded, detections are mocked'}
                 </p>
               </div>
               <div className="rounded-xl bg-dark-surface-container border border-dark-outline-variant p-4">
@@ -888,7 +1061,7 @@ export function App() {
                 <p className="text-[12px] text-dark-on-surface-variant">Recall / F1 / TTD</p>
                 <p className="font-headline text-xl font-bold mt-1 tabular-nums">
                   {metrics
-                    ? `R=${metrics.recall.toFixed(2)} · F1=${metrics.f1.toFixed(2)}`
+                    ? `R=${metrics.recall.toFixed(2)}, F1=${metrics.f1.toFixed(2)}`
                     : '—'}
                 </p>
                 <p className="font-mono text-[11px] text-dark-on-surface-variant mt-1">
@@ -904,7 +1077,7 @@ export function App() {
                 PersistenceGate &amp; Alarm Settings
               </h2>
               <p className="text-[12px] text-dark-on-surface-variant mb-4">
-                Live updates apply immediately to all connected cameras via <code>PATCH /api/v1/config</code>.
+                Changes apply immediately to all connected cameras.
               </p>
               <form onSubmit={handleSaveConfig} className="flex flex-col gap-4">
                 <label className="flex items-center gap-2.5 text-[13px]">
@@ -915,11 +1088,11 @@ export function App() {
                     className="rounded border-dark-outline-variant bg-dark-surface-container-lowest"
                   />
                   <span>
-                    <strong>Auto-Adaptive Thresholds (Backend)</strong> — automatically adjusts cutoffs based on scene noise
+                    <strong>Automatic thresholds</strong>: adjust to scene noise
                   </span>
                 </label>
 
-                <div className="grid grid-cols-2 gap-4">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                   <label className="flex flex-col gap-1 text-[12px]">
                     <span>Fire Threshold {autoThreshold ? '(Auto)' : ''}</span>
                     <input
@@ -975,11 +1148,21 @@ export function App() {
                 <div className="flex items-center gap-3">
                   <button
                     type="submit"
-                    className="px-4 py-2 rounded-lg bg-dark-tertiary-container text-dark-on-tertiary-container text-[13px] font-semibold"
+                    disabled={!config}
+                    className="px-4 py-2 rounded-lg bg-dark-tertiary-container text-dark-on-tertiary-container text-[13px] font-semibold disabled:opacity-50 disabled:cursor-not-allowed"
                   >
                     Save Configuration
                   </button>
-                  {saveNotice && <span className="font-mono text-[12px] text-success">{saveNotice}</span>}
+                  {!config && (
+                    <span className="text-[12px] text-dark-on-surface-variant">
+                      Waiting for the backend before settings can be saved.
+                    </span>
+                  )}
+                  {saveNotice && (
+                    <span role="status" className={`font-mono text-[12px] ${saveFailed ? 'text-critical' : 'text-success'}`}>
+                      {saveNotice}
+                    </span>
+                  )}
                 </div>
               </form>
             </section>

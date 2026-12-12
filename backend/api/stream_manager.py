@@ -62,6 +62,7 @@ class StreamManager:
         self.paths_cfg = self.config.get("paths", {})
         self.gates: Dict[str, PersistenceGate] = {}
         self.workers: Dict[str, CameraWorker] = {}
+        self.model_path: Optional[str] = None
         self.alerts: List[AlertEventSchema] = []
         self._alerts_lock = threading.Lock()
         self._workers_lock = threading.Lock()
@@ -95,6 +96,7 @@ class StreamManager:
             candidates.insert(0, Path(configured))
 
         yolo_ckpt = next((path for path in candidates if path.is_file()), None)
+        self.model_path = str(yolo_ckpt) if yolo_ckpt is not None else None
         if yolo_ckpt is None:
             logger.warning("No YOLO weights found; running in mock mode.")
             return None
@@ -150,6 +152,9 @@ class StreamManager:
         """Append an alert event thread-safely and dispatch webhook notification."""
         with self._alerts_lock:
             self.alerts.append(alert_event)
+            # The dashboard polls the whole list every 1.5 s, so keep it bounded.
+            if len(self.alerts) > 500:
+                del self.alerts[:-500]
         self._dispatch_alarm_webhook(alert_event)
 
     def _next_stream_id(self) -> str:
@@ -165,6 +170,16 @@ class StreamManager:
         for sid in dead:
             worker = self.workers.pop(sid)
             worker.stop()
+
+    def _detector_image_size(self) -> int:
+        """Return the square detector input size from ``data.image_size``.
+
+        The config stores ``[height, width]`` (or a single int); the larger side
+        is used so YOLO letterboxes the frame to a square of that size.
+        Returns an int, 640 when the key is missing.
+        """
+        size = self.data_cfg.get("image_size", 640)
+        return int(max(size)) if isinstance(size, (list, tuple)) else int(size)
 
     def _build_smoke_motion(self) -> Optional[SmokeMotionCheck]:
         """Build a configured SmokeMotionCheck instance if enabled in config."""
@@ -224,6 +239,7 @@ class StreamManager:
                     model_lock=self._model_lock,
                     on_alert=self._record_alert,
                     smoke_motion=self._build_smoke_motion(),
+                    image_size=self._detector_image_size(),
                 )
                 if worker.start():
                     self.workers[stream_id] = worker
@@ -237,6 +253,8 @@ class StreamManager:
         if worker is None:
             return False
         worker.stop()
+        # The lazily created gate would otherwise outlive its camera forever.
+        self.gates.pop(stream_id, None)
         return True
 
     def scan_and_sync_usb_cameras(self) -> List[StreamInfoSchema]:

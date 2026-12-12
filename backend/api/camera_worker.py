@@ -141,10 +141,12 @@ class CameraWorker:
         model_lock: Optional[threading.Lock] = None,
         on_alert: Optional[Callable[[AlertEventSchema], None]] = None,
         smoke_motion: Optional[SmokeMotionCheck] = None,
+        image_size: int = 640,
     ) -> None:
         """Initialize a camera worker for a single USB or IP video stream.
 
-        ``image_size`` is the detector input size from ``data.image_size``; the
+        ``image_size`` is the square detector input size in pixels, derived
+        from ``data.image_size`` in the config by the stream manager; the
         other arguments describe the source, gate, model and alert callback.
         """
         self.image_size = image_size

@@ -1,11 +1,25 @@
 """Deterministic N-of-M temporal persistence gate and Phase 2 handoff stubs."""
 
+import inspect
 from collections import deque
-from typing import Deque, Optional, TypeVar
+from typing import Any, Deque, Dict, Mapping, Optional, Tuple, TypeVar
 
-from backend.decision.state import AlertState, FrameEvidence, GateDecision
+from backend.decision.state import AlertState, Box, FrameEvidence, GateDecision
 
 T = TypeVar("T")
+
+CLASS_PRIORITY = ("fire", "smoke")  # fire wins when both classes are confirmed
+
+
+def _iou(a: Box, b: Box) -> float:
+    """Return the intersection-over-union of two ``(x1, y1, x2, y2, conf)`` boxes."""
+    width = min(a[2], b[2]) - max(a[0], b[0])
+    height = min(a[3], b[3]) - max(a[1], b[1])
+    if width <= 0 or height <= 0:
+        return 0.0
+    overlap = width * height
+    union = (a[2] - a[0]) * (a[3] - a[1]) + (b[2] - b[0]) * (b[3] - b[1]) - overlap
+    return overlap / union
 
 
 def calibrate(logits: T, temperature: Optional[float] = None) -> T:
@@ -42,8 +56,16 @@ class PersistenceGate:
         auto_threshold: bool = False,
         min_fire_threshold: float = 0.35,
         min_smoke_threshold: float = 0.35,
+        min_box_iou: float = 0.10,
     ) -> None:
-        """Initialize the temporal PersistenceGate and optional auto-thresholding."""
+        """Initialize the temporal PersistenceGate and optional auto-thresholding.
+
+        Args:
+            min_box_iou: Overlap two boxes need to count as the same place.
+                Other arguments mirror ``decision_gate`` in ``config.yaml``.
+        """
+        if not (0.0 <= min_box_iou <= 1.0):
+            raise ValueError("min_box_iou must be in [0.0, 1.0].")
         if n_of_m_required <= 0:
             raise ValueError("n_of_m_required must be positive.")
         if n_of_m_window < n_of_m_required:
@@ -63,13 +85,30 @@ class PersistenceGate:
         self.auto_threshold = auto_threshold
         self.min_fire_threshold = min_fire_threshold
         self.min_smoke_threshold = min_smoke_threshold
+        self.min_box_iou = min_box_iou
 
         self.state: AlertState = AlertState.NO_EVENT
-        self._history: Deque[Optional[str]] = deque(maxlen=n_of_m_window)
+        # One entry per frame: {class name: boxes above threshold}.
+        self._history: Deque[Dict[str, Tuple[Box, ...]]] = deque(maxlen=n_of_m_window)
         self._ambient_fire: Deque[float] = deque(maxlen=30)
         self._ambient_smoke: Deque[float] = deque(maxlen=30)
         self.cooldown_remaining: int = 0
         self.active_class: Optional[str] = None
+        self._notified_class: Optional[str] = None  # last class announced this alert
+
+    @classmethod
+    def from_config(cls, gate_cfg: Mapping[str, Any]) -> "PersistenceGate":
+        """Build a gate from the ``decision_gate`` section of ``config.yaml``.
+
+        Args:
+            gate_cfg: Parsed ``decision_gate`` mapping. Keys the constructor does
+                not take are ignored; missing keys keep their defaults.
+
+        Returns:
+            A configured ``PersistenceGate``.
+        """
+        accepted = inspect.signature(cls.__init__).parameters
+        return cls(**{key: value for key, value in gate_cfg.items() if key in accepted})
 
     def reset(self) -> None:
         """Reset gate state between independent video streams."""
@@ -79,6 +118,7 @@ class PersistenceGate:
         self._ambient_smoke.clear()
         self.cooldown_remaining = 0
         self.active_class = None
+        self._notified_class = None
 
     def effective_thresholds(self) -> tuple[float, float]:
         """Compute active (fire_threshold, smoke_threshold), adapting to ambient noise if enabled."""
@@ -110,17 +150,52 @@ class PersistenceGate:
 
     @property
     def window_hits(self) -> int:
-        """Number of positive hits in the current M-window FIFO buffer."""
-        return sum(1 for item in self._history if item is not None)
+        """Best per-class, same-place hit count in the current M-window buffer."""
+        return max(self._consistent_count(name) for name in CLASS_PRIORITY)
 
     def _is_active_alert(self) -> bool:
         """Return True if the gate is currently in an active FIRE or SMOKE alert."""
         return self.state in (AlertState.FIRE, AlertState.SMOKE)
 
+    def _consistent_count(self, name: str) -> int:
+        """Count recent frames that saw ``name`` in roughly the same place.
+
+        Args:
+            name: ``"fire"`` or ``"smoke"``.
+
+        Returns:
+            The largest number of frames in the window whose boxes overlap one
+            common box. Frames without boxes (location unknown) always count.
+        """
+        entries = [frame[name] for frame in self._history if name in frame]
+        located = [boxes for boxes in entries if boxes]
+        unlocated = len(entries) - len(located)
+        if not located:
+            return unlocated
+
+        # Try every box in the window as the anchor and keep the best-supported one.
+        best = max(
+            sum(
+                any(_iou(anchor, box) >= self.min_box_iou for box in boxes)
+                for boxes in located
+            )
+            for anchors in located
+            for anchor in anchors
+        )
+        return best + unlocated
+
     def _evaluate_frame_hit(
         self, evidence: FrameEvidence
-    ) -> tuple[bool, Optional[str], float, str]:
-        """Validate scores and decide whether the current step counts as a hit."""
+    ) -> tuple[Dict[str, Tuple[Box, ...]], float, str]:
+        """Validate scores and list which classes this frame counts as hits.
+
+        Args:
+            evidence: Scores and optional boxes for one sampled frame.
+
+        Returns:
+            ``(hits, confidence, reason)`` where ``hits`` maps each class above its
+            threshold to its boxes above that threshold.
+        """
         # Phase 1 ignores evidence.sigma (reserved for Phase 2 uncertainty gating).
         if not (0.0 <= evidence.fire_score <= 1.0) or not (
             0.0 <= evidence.smoke_score <= 1.0
@@ -129,8 +204,7 @@ class PersistenceGate:
 
         if self.require_physics_agreement and not evidence.physics_consistent:
             return (
-                False,
-                None,
+                {},
                 max(evidence.fire_score, evidence.smoke_score),
                 "physics_disagreement",
             )
@@ -151,37 +225,55 @@ class PersistenceGate:
 
         if not fire_hit and not smoke_hit:
             return (
-                False,
-                None,
+                {},
                 max(evidence.fire_score, evidence.smoke_score),
                 "below_threshold",
             )
 
+        # A frame can count for both classes; each is tallied separately.
+        hits: Dict[str, Tuple[Box, ...]] = {}
+        if fire_hit:
+            hits["fire"] = tuple(b for b in evidence.fire_boxes if b[4] >= fire_thr)
+        if smoke_hit:
+            hits["smoke"] = tuple(b for b in evidence.smoke_boxes if b[4] >= smoke_thr)
+
         if fire_hit and (
             not smoke_hit or evidence.fire_score >= evidence.smoke_score
         ):
-            return True, "fire", evidence.fire_score, "fire_threshold_met"
-        return True, "smoke", evidence.smoke_score, "smoke_threshold_met"
+            return hits, evidence.fire_score, "fire_threshold_met"
+        return hits, evidence.smoke_score, "smoke_threshold_met"
 
     def update(self, evidence: FrameEvidence) -> GateDecision:
-        """Update the N-of-M gate state with evidence from the next window/frame."""
-        is_hit, hit_class, confidence, reason = self._evaluate_frame_hit(evidence)
-        self._history.append(hit_class if is_hit else None)
-        hits = self.window_hits
+        """Update the N-of-M gate state with evidence from the next window/frame.
 
-        if hits >= self.n_of_m_required:
-            fire_count = sum(1 for item in self._history if item == "fire")
-            smoke_count = sum(1 for item in self._history if item == "smoke")
-            dominant = (
-                "fire"
-                if (fire_count > smoke_count or (fire_count == smoke_count and hit_class == "fire"))
-                else "smoke"
-            )
-            self.active_class = dominant
+        A class is confirmed only when it alone reaches N hits in overlapping
+        places. If both fire and smoke are confirmed, fire is reported.
+
+        Args:
+            evidence: Scores and optional boxes for the new sampled frame.
+
+        Returns:
+            The gate decision after adding this frame.
+        """
+        frame_hits, confidence, reason = self._evaluate_frame_hit(evidence)
+        self._history.append(frame_hits)
+        counts = {name: self._consistent_count(name) for name in CLASS_PRIORITY}
+        hits = max(counts.values())
+        confirmed = next(
+            (name for name in CLASS_PRIORITY if counts[name] >= self.n_of_m_required),
+            None,
+        )
+
+        if confirmed is not None:
+            self.active_class = confirmed
             self.state = (
-                AlertState.FIRE if dominant == "fire" else AlertState.SMOKE
+                AlertState.FIRE if confirmed == "fire" else AlertState.SMOKE
             )
             self.cooldown_remaining = self.cooldown_frames
+            # Report the confirmed class's score when this frame also saw it.
+            if confirmed in frame_hits:
+                confidence = getattr(evidence, f"{confirmed}_score")
+                reason = f"{confirmed}_threshold_met"
         else:
             if self._is_active_alert():
                 if self.cooldown_remaining > 0:
@@ -194,7 +286,19 @@ class PersistenceGate:
                 self.state = AlertState.NO_EVENT
                 self.active_class = None
 
+        # Notify when an alert starts, and once more if smoke escalates to fire.
+        notify = False
+        if self._is_active_alert():
+            notify = self._notified_class is None or (
+                self.active_class == "fire" and self._notified_class != "fire"
+            )
+            if notify:
+                self._notified_class = self.active_class
+        else:
+            self._notified_class = None
+
         return GateDecision(
+            notify=notify,
             frame_index=evidence.frame_index,
             state=self.state,
             alert_active=self._is_active_alert(),

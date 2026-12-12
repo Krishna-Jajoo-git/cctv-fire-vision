@@ -9,6 +9,7 @@ services:
       - "8000:8000"
     volumes:
       - ./shared:/app/shared:ro
+      - ./models:/app/models:ro  # trained weights (models/best.pt), not baked into the image
       - ./data:/app/data
       - ./outputs:/app/outputs
     deploy:

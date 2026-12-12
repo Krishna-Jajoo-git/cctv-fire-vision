@@ -77,7 +77,7 @@ class WindowInferenceResponse(BaseModel):
     inference_latency_ms: float = Field(ge=0.0)
     spatial_detections: List[SpatialDetectionSchema]
     temporal_scores: TemporalScoresSchema
-    physics: PhysicsSchema
+    physics: Optional[PhysicsSchema] = None  # None until optical flow is built
     decision: DecisionSchema
 
 

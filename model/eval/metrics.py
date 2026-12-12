@@ -69,9 +69,19 @@ def compute_time_to_detection(
 ) -> Optional[float]:
     """Compute latency in seconds between fire/smoke onset and first alert.
 
-    Returns None if no alert was triggered for the event.
+    Args:
+        onset_timestamp_sec: When fire or smoke first became visible.
+        first_alert_timestamp_sec: Time of the first alert, or None.
+
+    Returns:
+        The delay in seconds, or None if the event was not detected. An alert
+        raised before onset is a false alarm, not a detection, so it also gives
+        None; pass the first alert at or after onset to measure the delay.
     """
-    if first_alert_timestamp_sec is None:
+    if (
+        first_alert_timestamp_sec is None
+        or first_alert_timestamp_sec < onset_timestamp_sec
+    ):
         return None
     return first_alert_timestamp_sec - onset_timestamp_sec
 

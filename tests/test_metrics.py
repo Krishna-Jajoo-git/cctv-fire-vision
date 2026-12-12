@@ -47,6 +47,8 @@ class TestMetrics(unittest.TestCase):
     def test_time_to_detection_fah_and_poisson_ci(self) -> None:
         self.assertAlmostEqual(compute_time_to_detection(10.0, 13.5), 3.5)
         self.assertIsNone(compute_time_to_detection(10.0, None))
+        self.assertIsNone(compute_time_to_detection(10.0, 4.0))  # before onset
+        self.assertAlmostEqual(compute_time_to_detection(10.0, 10.0), 0.0)
         self.assertAlmostEqual(
             compute_false_alarm_rate_per_hour(2, 1800.0), 4.0
         )

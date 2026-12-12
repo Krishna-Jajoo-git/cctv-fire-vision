@@ -1,6 +1,7 @@
 """Per-stream PersistenceGate management, config loading, and mock/live inference."""
 
 import json
+import logging
 import os
 import threading
 import time
@@ -17,8 +18,6 @@ from backend.api.schemas import (
     DecisionSchema,
     GateConfigSchema,
     MetricsSummaryResponse,
-    PhysicsSchema,
-    SpatialDetectionSchema,
     StreamInfoSchema,
     TemporalScoresSchema,
     UpdateGateConfigRequest,
@@ -27,7 +26,8 @@ from backend.api.schemas import (
 )
 from backend.decision.persistence_gate import PersistenceGate
 from backend.decision.state import AlertState, FrameEvidence
-from model.eval.metrics import compute_fah_poisson_ci, compute_false_alarm_rate_per_hour
+
+logger = logging.getLogger(__name__)
 
 
 def _load_yaml_config(config_path: Path) -> Dict[str, Any]:
@@ -76,16 +76,35 @@ class StreamManager:
         )
 
     def _load_yolo_model(self) -> Any:
-        """Load trained YOLO11s weights if available on disk."""
+        """Load the first trained YOLO11s checkpoint found on disk.
+
+        Search order: ``spatial_detector.weights_path`` from the config, then
+        ``<output_dir>/weights/yolo11s_fire_smoke.pt``, then ``models/best.pt``.
+
+        Returns:
+            The loaded Ultralytics model, or None (mock mode) if no checkpoint
+            exists or loading fails.
+        """
         output_dir = Path(self.paths_cfg.get("output_dir", "outputs"))
-        yolo_ckpt = output_dir / "weights" / "yolo11s_fire_smoke.pt"
-        if not yolo_ckpt.exists():
+        candidates = [
+            output_dir / "weights" / "yolo11s_fire_smoke.pt",
+            Path("models/best.pt"),
+        ]
+        configured = self.spatial_cfg.get("weights_path")
+        if configured:
+            candidates.insert(0, Path(configured))
+
+        yolo_ckpt = next((path for path in candidates if path.is_file()), None)
+        if yolo_ckpt is None:
+            logger.warning("No YOLO weights found; running in mock mode.")
             return None
         try:
             from ultralytics import YOLO
 
             return YOLO(str(yolo_ckpt))
         except Exception:
+            # Keep the API up, but make the failed load visible in the logs.
+            logger.exception("Could not load %s; running in mock mode.", yolo_ckpt)
             return None
 
     def _resolve_alarm_duration(self) -> int:
@@ -293,21 +312,9 @@ class StreamManager:
             worker.stop()
 
     def _get_or_create_gate(self, stream_id: str) -> PersistenceGate:
+        """Return the gate for ``stream_id``, building it from the config if new."""
         if stream_id not in self.gates:
-            self.gates[stream_id] = PersistenceGate(
-                fire_threshold=float(self.gate_cfg.get("fire_threshold", 0.55)),
-                smoke_threshold=float(self.gate_cfg.get("smoke_threshold", 0.50)),
-                n_of_m_required=int(self.gate_cfg.get("n_of_m_required", 3)),
-                n_of_m_window=int(self.gate_cfg.get("n_of_m_window", 5)),
-                cooldown_frames=int(self.gate_cfg.get("cooldown_frames", 6)),
-                hysteresis_delta=float(self.gate_cfg.get("hysteresis_delta", 0.10)),
-                require_physics_agreement=bool(
-                    self.gate_cfg.get("require_physics_agreement", False)
-                ),
-                auto_threshold=bool(self.gate_cfg.get("auto_threshold", True)),
-                min_fire_threshold=float(self.gate_cfg.get("min_fire_threshold", 0.35)),
-                min_smoke_threshold=float(self.gate_cfg.get("min_smoke_threshold", 0.35)),
-            )
+            self.gates[stream_id] = PersistenceGate.from_config(self.gate_cfg)
         return self.gates[stream_id]
 
     def reset_stream(self, stream_id: str) -> AlertState:
@@ -321,41 +328,24 @@ class StreamManager:
         return gate.state
 
     def infer_window(self, req: WindowInferenceRequest) -> WindowInferenceResponse:
-        """Process a temporal window through detection + PersistenceGate."""
+        """Feed caller-supplied scores through the PersistenceGate (testing only).
+
+        No model runs here and ``frames_b64`` is ignored, so the response has no
+        boxes or motion values. Live detection happens in ``CameraWorker``.
+
+        Args:
+            req: Window indices and the fire/smoke scores to evaluate.
+
+        Returns:
+            The echoed scores and the gate decision.
+        """
         t0 = time.perf_counter()
         gate = self._get_or_create_gate(req.stream_id)
 
-        fire_score = req.fire_score if req.fire_score is not None else 0.05
-        smoke_score = req.smoke_score if req.smoke_score is not None else 0.05
+        # A score that was not supplied is zero, not an invented background value.
+        fire_score = req.fire_score if req.fire_score is not None else 0.0
+        smoke_score = req.smoke_score if req.smoke_score is not None else 0.0
         no_event_score = max(0.0, 1.0 - max(fire_score, smoke_score))
-
-        detections: List[SpatialDetectionSchema] = []
-        if fire_score >= float(self.gate_cfg.get("fire_threshold", 0.55)):
-            detections.append(
-                SpatialDetectionSchema(
-                    class_id=0,
-                    class_name="fire",
-                    confidence=round(fire_score, 4),
-                    bbox_xyxy=(180.0, 160.0, 290.0, 280.0),
-                )
-            )
-        if smoke_score >= float(self.gate_cfg.get("smoke_threshold", 0.50)):
-            detections.append(
-                SpatialDetectionSchema(
-                    class_id=1,
-                    class_name="smoke",
-                    confidence=round(smoke_score, 4),
-                    bbox_xyxy=(210.5, 145.0, 312.0, 268.4),
-                )
-            )
-
-        physics = PhysicsSchema(
-            mean_vy=-1.25 if req.physics_consistent else 0.15,
-            area_growth_rate=0.08 if req.physics_consistent else 0.0,
-            edge_gradient_degradation=0.18 if req.physics_consistent else 0.02,
-            mean_magnitude=1.45 if req.physics_consistent else 0.12,
-            is_consistent=req.physics_consistent,
-        )
 
         decision = gate.update(
             FrameEvidence(
@@ -367,7 +357,7 @@ class StreamManager:
             )
         )
 
-        if decision.alert_active:
+        if decision.notify:
             alert_event = AlertEventSchema(
                 stream_id=req.stream_id,
                 frame_index=decision.frame_index,
@@ -378,8 +368,7 @@ class StreamManager:
                 alarm_duration_sec=self.alarm_duration_sec,
                 reason=decision.reason,
             )
-            self.alerts.append(alert_event)
-            self._dispatch_alarm_webhook(alert_event)
+            self._record_alert(alert_event)
 
         latency_ms = round((time.perf_counter() - t0) * 1000.0, 3)
         return WindowInferenceResponse(
@@ -388,14 +377,14 @@ class StreamManager:
             frame_index=req.frame_index,
             timestamp_sec=req.timestamp_sec,
             inference_latency_ms=latency_ms,
-            spatial_detections=detections,
+            spatial_detections=[],
             temporal_scores=TemporalScoresSchema(
                 no_event=round(no_event_score, 4),
                 fire=round(fire_score, 4),
                 smoke=round(smoke_score, 4),
                 sigma=None,
             ),
-            physics=physics,
+            physics=None,
             decision=DecisionSchema(
                 state=decision.state,
                 alert_active=decision.alert_active,
@@ -422,24 +411,17 @@ class StreamManager:
             results = [a for a in results if a.state == state]
         return results
 
-    def get_metrics_summary(self) -> MetricsSummaryResponse:
-        """Load eval_summary.json if available, or return baseline mock summary."""
+    def get_metrics_summary(self) -> Optional[MetricsSummaryResponse]:
+        """Return the saved evaluation results, if an evaluation has been run.
+
+        Returns:
+            Metrics read from ``<output_dir>/eval_summary.json``, or None when
+            that file does not exist (nothing has been measured).
+        """
         output_dir = Path(self.paths_cfg.get("output_dir", "outputs"))
         summary_path = output_dir / "eval_summary.json"
-        if summary_path.exists():
-            with summary_path.open("r", encoding="utf-8") as handle:
-                raw = json.load(handle)
-            return MetricsSummaryResponse(mode=self.mode, **raw)
-
-        fah = compute_false_alarm_rate_per_hour(0, 36000.0)
-        ci_low, ci_high = compute_fah_poisson_ci(0, 36000.0)
-        return MetricsSummaryResponse(
-            mode=self.mode,
-            precision=0.0,
-            recall=0.0,
-            f1=0.0,
-            ttd_sec=None,
-            fah_per_hour=round(fah, 4),
-            fah_ci_95=(round(ci_low, 4), round(ci_high, 4)),
-            inference_latency_ms=0.0,
-        )
+        if not summary_path.exists():
+            return None
+        with summary_path.open("r", encoding="utf-8") as handle:
+            raw = json.load(handle)
+        return MetricsSummaryResponse(mode=self.mode, **raw)

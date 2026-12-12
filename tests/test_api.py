@@ -1,7 +1,10 @@
 """Unit and integration tests for the FastAPI backend."""
 
+import json
 import os
+import tempfile
 import unittest
+from pathlib import Path
 
 from fastapi.testclient import TestClient
 
@@ -65,7 +68,8 @@ class TestBackendAPI(unittest.TestCase):
         self.assertEqual(d3["decision"]["state"], "smoke")
         self.assertTrue(d3["decision"]["alert_active"])
         self.assertEqual(d3["decision"]["alarm_duration_sec"], 5)
-        self.assertEqual(d3["spatial_detections"][0]["class_name"], "smoke")
+        self.assertEqual(d3["spatial_detections"], [])  # no model ran, no boxes
+        self.assertIsNone(d3["physics"])
         self.assertIsNone(d3["temporal_scores"]["sigma"])
 
         # Isolated second stream stays NO_EVENT
@@ -95,11 +99,21 @@ class TestBackendAPI(unittest.TestCase):
         self.assertEqual(reset_resp.json()["state"], "no_event")
 
     def test_metrics_summary_and_validation(self) -> None:
-        summary = self.client.get("/api/v1/metrics/summary")
-        self.assertEqual(summary.status_code, 200)
-        body = summary.json()
-        self.assertIn("fah_ci_95", body)
-        self.assertEqual(len(body["fah_ci_95"]), 2)
+        # Point at an empty folder, then add results: 404 before, figures after.
+        with tempfile.TemporaryDirectory() as tmp:
+            self.app.state.stream_manager.paths_cfg["output_dir"] = tmp
+            empty = self.client.get("/api/v1/metrics/summary")
+            self.assertEqual(empty.status_code, 404)
+
+            results = {
+                "precision": 0.8, "recall": 0.7, "f1": 0.75, "ttd_sec": 4.0,
+                "fah_per_hour": 0.5, "fah_ci_95": [0.2, 1.1],
+                "inference_latency_ms": 20.0,
+            }
+            Path(tmp, "eval_summary.json").write_text(json.dumps(results))
+            summary = self.client.get("/api/v1/metrics/summary")
+            self.assertEqual(summary.status_code, 200)
+            self.assertEqual(summary.json()["fah_per_hour"], 0.5)
 
         bad = self.client.post(
             "/api/v1/infer/window",

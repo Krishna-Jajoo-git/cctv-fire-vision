@@ -62,6 +62,10 @@ def detect_video(
         image_size: Detector input size.
         device: Torch device, or None for the default.
 
+    Time comes from the container timestamp of each frame, not from counting
+    decoded frames: some AVI files lose frames on decode (MIVIA video 22 decodes
+    7,706 of 22,520), which made clips look about three times too short.
+
     Returns:
         ``(frames, duration_sec, total_inference_sec)``.
 
@@ -72,12 +76,17 @@ def detect_video(
     fps = cap.get(cv2.CAP_PROP_FPS)
     if not cap.isOpened() or fps <= 0:
         raise ValueError(f"cannot read video: {path}")
-    step = max(1, round(fps / sample_fps))
+    interval = 1.0 / sample_fps  # seconds between sampled frames
 
     frames: List[FrameDetections] = []
     index, spent = 0, 0.0
+    next_sample, now = 0.0, 0.0
     while cap.grab():
-        if index % step == 0:
+        stamp = cap.get(cv2.CAP_PROP_POS_MSEC) / 1000.0
+        # Fall back to counting frames only if the container gives no timestamps.
+        now = stamp if (stamp > 0 or index == 0) else index / fps
+        if now >= next_sample:
+            next_sample = now + interval
             ok, image = cap.retrieve()
             if not ok:
                 break
@@ -92,13 +101,13 @@ def detect_video(
                 if name in boxes:
                     boxes[name].append((*box.xyxy[0].tolist(), float(box.conf)))
             frames.append(
-                FrameDetections(index / fps, tuple(boxes["fire"]), tuple(boxes["smoke"]))
+                FrameDetections(now, tuple(boxes["fire"]), tuple(boxes["smoke"]))
             )
         index += 1
     cap.release()
     if not frames:
         raise ValueError(f"no frames read from: {path}")
-    return frames, index / fps, spent
+    return frames, now + 1.0 / fps, spent  # duration = last timestamp plus one frame
 
 
 def format_report(summaries: dict) -> str:

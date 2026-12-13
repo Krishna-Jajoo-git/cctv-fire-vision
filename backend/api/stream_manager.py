@@ -12,9 +12,17 @@ from typing import Any, Dict, List, Literal, Optional, Set, Union
 import yaml
 
 from backend.api.camera_worker import CameraWorker, candidate_sources, probe_usb_cameras
+from backend.decision.location_profile import (
+    CameraAnswers,
+    LocationProfile,
+    resolve_profile,
+)
+from backend.decision.scene_baseline import SceneBaseline
+from backend.decision.severity import SeverityTracker
 from backend.decision.smoke_motion import SmokeMotionCheck
 from backend.api.schemas import (
     AlertEventSchema,
+    CameraAnswersSchema,
     DecisionSchema,
     GateConfigSchema,
     MetricsSummaryResponse,
@@ -59,6 +67,9 @@ class StreamManager:
         self.physics_cfg = self.config.get("physics", {})
         self.smoke_motion_cfg = self.physics_cfg.get("smoke_motion", {})
         self.alarm_cfg = self.config.get("alarm", {})
+        self.severity_cfg = self.config.get("severity", {})
+        self.profiles_cfg = self.config.get("location_profiles", {})
+        self.scene_cfg = self.config.get("scene_baseline", {})
         self.paths_cfg = self.config.get("paths", {})
         self.gates: Dict[str, PersistenceGate] = {}
         self.workers: Dict[str, CameraWorker] = {}
@@ -183,16 +194,11 @@ class StreamManager:
 
     def _build_smoke_motion(self) -> Optional[SmokeMotionCheck]:
         """Build a configured SmokeMotionCheck instance if enabled in config."""
-        if not bool(self.smoke_motion_cfg.get("enabled", True)):
-            return None
-        return SmokeMotionCheck(
-            lookback_s=float(self.smoke_motion_cfg.get("lookback_s", 1.5)),
-            min_changed=float(self.smoke_motion_cfg.get("min_changed", 0.08)),
-            noise_floor=float(self.smoke_motion_cfg.get("noise_floor", 6.0)),
-            high_conf_bypass=float(
-                self.smoke_motion_cfg.get("high_conf_bypass", 0.55)
-            ),
-        )
+        return SmokeMotionCheck.from_config(self.smoke_motion_cfg)
+
+    def _build_scene_baseline(self) -> Optional[SceneBaseline]:
+        """Build a fresh per-camera scene baseline from ``scene_baseline`` in the config."""
+        return SceneBaseline.from_config(self.scene_cfg)
 
     @staticmethod
     def _infer_stream_name(parsed_source: Union[int, str], stream_id: str) -> str:
@@ -208,10 +214,40 @@ class StreamManager:
             return f"RTSP Camera ({stream_id})"
         return f"Network Stream ({stream_id})"
 
+    def _resolve_profile(self, answers: Optional[CameraAnswersSchema]) -> LocationProfile:
+        """Turn onboarding answers into a camera's settings.
+
+        Args:
+            answers: The user's answers, or None for the balanced defaults.
+
+        Returns:
+            The resolved ``LocationProfile`` (frames computed from ``data.sample_fps``).
+        """
+        chosen = CameraAnswers(**answers.model_dump()) if answers is not None else CameraAnswers()
+        return resolve_profile(
+            chosen, self.profiles_cfg, float(self.data_cfg.get("sample_fps", 2.0))
+        )
+
+    def _build_severity(self, profile: LocationProfile) -> SeverityTracker:
+        """Create a fresh severity tracker for one camera from ``severity`` in the config."""
+        return SeverityTracker(
+            profile,
+            max_stage=int(self.severity_cfg.get("max_stage", 3)),
+            min_area_fraction=float(self.severity_cfg.get("min_area_fraction", 0.0005)),
+        )
+
     def connect_stream(
-        self, source: str, name: Optional[str] = None
+        self,
+        source: str,
+        name: Optional[str] = None,
+        answers: Optional[CameraAnswersSchema] = None,
     ) -> Optional[StreamInfoSchema]:
-        """Connect a USB index, RTSP URL, HTTP Wi-Fi phone stream, or local video file."""
+        """Connect a USB index, RTSP URL, HTTP Wi-Fi phone stream, or local video file.
+
+        ``answers`` are the onboarding answers for this camera. They set its
+        observation window, thresholds and alarm stages; without them the camera
+        uses the ``decision_gate`` values from ``config.yaml`` unchanged.
+        """
         candidates = candidate_sources(source)
         if not candidates:
             return None
@@ -223,8 +259,10 @@ class StreamManager:
                         return existing.get_info()
 
             stream_id = self._next_stream_id()
-            gate = self._get_or_create_gate(stream_id)
-            gate.reset()
+            profile = self._resolve_profile(answers)
+            overrides = profile.gate_overrides() if answers is not None else {}
+            gate = PersistenceGate.from_config({**self.gate_cfg, **overrides})
+            self.gates[stream_id] = gate
             for cand in candidates:
                 cam_name = name or self._infer_stream_name(cand, stream_id)
                 worker = CameraWorker(
@@ -240,6 +278,8 @@ class StreamManager:
                     on_alert=self._record_alert,
                     smoke_motion=self._build_smoke_motion(),
                     image_size=self._detector_image_size(),
+                    severity=self._build_severity(profile),
+                    scene_baseline=self._build_scene_baseline(),
                 )
                 if worker.start():
                     self.workers[stream_id] = worker
@@ -344,6 +384,19 @@ class StreamManager:
         gate = self._get_or_create_gate(stream_id)
         gate.reset()
         return gate.state
+
+    def relearn_stream(self, stream_id: str) -> bool:
+        """Make a camera forget its learned background and learn its surroundings again.
+
+        Args:
+            stream_id: The camera to restart.
+
+        Returns:
+            True if the camera exists and has a scene baseline; False otherwise.
+        """
+        with self._workers_lock:
+            worker = self.workers.get(stream_id)
+        return worker.relearn() if worker is not None else False
 
     def infer_window(self, req: WindowInferenceRequest) -> WindowInferenceResponse:
         """Feed caller-supplied scores through the PersistenceGate (testing only).

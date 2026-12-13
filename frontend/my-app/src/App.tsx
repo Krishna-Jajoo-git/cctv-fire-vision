@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { CameraCard } from './CameraCard'
+import { Logo } from './Logo'
+import { SetupDialog } from './SetupDialog'
 import { StatusBanners, type ActiveAlarm } from './StatusBanners'
 
 const API_BASE = (import.meta.env.VITE_API_BASE as string | undefined) || 'http://127.0.0.1:8000'
@@ -31,10 +33,19 @@ const NAV_ITEMS = [
 type TabId = 'grid' | 'triage' | 'diagnostics' | 'settings'
 type AlertState = 'NO_EVENT' | 'SMOKE' | 'FIRE' | 'UNCERTAIN'
 
-/** Read the tab from the URL hash so a view can be bookmarked or linked. */
-function tabFromHash(): TabId {
+/** Tabs only an admin may open; a regular user never sees them. */
+const ADMIN_TABS: ReadonlyArray<TabId> = ['diagnostics', 'settings']
+
+/**
+ * Read the tab from the URL hash so a view can be bookmarked or linked.
+ * Input: whether the signed-in person is an admin. Returns: the tab to show;
+ * an admin-only tab typed into the URL by a regular user falls back to 'grid'.
+ */
+function tabFromHash(isAdmin: boolean): TabId {
   const hash = window.location.hash.slice(1)
-  return NAV_ITEMS.some((item) => item.id === hash) ? (hash as TabId) : 'grid'
+  const known = NAV_ITEMS.some((item) => item.id === hash)
+  if (!known || (!isAdmin && ADMIN_TABS.includes(hash as TabId))) return 'grid'
+  return hash as TabId
 }
 
 interface ApiStreamInfo {
@@ -45,7 +56,14 @@ interface ApiStreamInfo {
   status: 'LIVE' | 'OFFLINE'
   state: 'no_event' | 'smoke' | 'fire' | 'uncertain'
   alert_active: boolean
+  // True once the stage reached the one this camera alarms at; the banner and
+  // siren follow this, not alert_active, so a quiet-until-it-grows place stays quiet.
+  alarm_due: boolean
   active_class: string | null
+  // 0 = clear, 1 = first confirmed alert, higher = it has grown (up to max_stage).
+  stage: number
+  max_stage: number
+  profile: string | null
   confidence: number
   window_hits: number
   window_size: number
@@ -53,6 +71,11 @@ interface ApiStreamInfo {
   effective_fire_threshold: number
   effective_smoke_threshold: number
   auto_threshold: boolean
+  // True while the camera learns what its surroundings look like; still smoke-like
+  // spots seen then are ignored afterwards. Fire and moving smoke never are.
+  learning: boolean
+  learning_remaining_sec: number
+  background_regions: number
   fps: number
   inference_latency_ms: number
   last_event: string | null
@@ -68,6 +91,7 @@ interface ApiAlertEvent {
   confidence: number
   alarm_duration_sec: number
   reason: string
+  stage: number
   // Server-issued and stable across camera restarts, unlike frame_index.
   event_id: string
 }
@@ -141,14 +165,23 @@ function Clock() {
 
 interface AppProps {
   onSignOut: () => void
+  /** True right after sign-in: the camera setup opens at once. */
+  firstRun?: boolean
+  /** Access level: admin can do everything; user can watch cameras and add devices. */
+  role?: 'admin' | 'user'
+  /** The signed-in address, shown next to the sign-out button. */
+  email?: string
 }
 
 /**
  * Monitoring dashboard.
- * Inputs: a sign-out handler. Returns: the dashboard element.
+ * Inputs: a sign-out handler, whether this is the first screen after sign-in, and the role.
+ * Returns: the dashboard element. This hides controls from a regular user in the UI only;
+ * the backend has no login, so it is not a security boundary.
  */
-export function App({ onSignOut }: AppProps) {
-  const [activeTab, setActiveTab] = useState<TabId>(tabFromHash)
+export function App({ onSignOut, firstRun = false, role = 'user', email = '' }: AppProps) {
+  const isAdmin = role === 'admin'
+  const [activeTab, setActiveTab] = useState<TabId>(() => tabFromHash(isAdmin))
   const [streams, setStreams] = useState<ApiStreamInfo[]>([])
   const [alerts, setAlerts] = useState<ApiAlertEvent[]>([])
   // Acknowledgements survive a page reload.
@@ -163,7 +196,8 @@ export function App({ onSignOut }: AppProps) {
     const saved = localStorage.getItem(LAYOUT_KEY)
     return saved && saved in LAYOUTS ? (saved as LayoutId) : 'medium'
   })
-  const [showAddCamera, setShowAddCamera] = useState(false)
+  // The camera setup (with its questions) opens straight after sign-in.
+  const [showSetup, setShowSetup] = useState(firstRun)
   const [alertFilter, setAlertFilter] = useState<'all' | 'active' | 'ack'>('all')
   const [metrics, setMetrics] = useState<ApiMetricsSummary | null>(null)
   const [config, setConfig] = useState<ApiGateConfig | null>(null)
@@ -174,7 +208,6 @@ export function App({ onSignOut }: AppProps) {
   // Flipped only when the value changes, so polling never re-renders the tree.
   const [stale, setStale] = useState(false)
 
-  const [sourceInput, setSourceInput] = useState('')
   const [busy, setBusy] = useState(false)
   const [errorMsg, setErrorMsg] = useState<string | null>(null)
   const [alarmRinging, setAlarmRinging] = useState(false)
@@ -198,7 +231,9 @@ export function App({ onSignOut }: AppProps) {
   const alarmTimerRef = useRef<number | null>(null)
   const alarmBeepRef = useRef<number | null>(null)
   const audioCtxRef = useRef<AudioContext | null>(null)
-  const lastOkAtRef = useRef(Date.now())
+  // 0 means "no poll has finished yet"; the poll loop fills it in, because
+  // calling Date.now() during render is impure (react-hooks/purity).
+  const lastOkAtRef = useRef(0)
   const configLoadedRef = useRef(false)
   // Stops a double click from sending the same mutating request twice.
   const mutatingRef = useRef(false)
@@ -290,10 +325,10 @@ export function App({ onSignOut }: AppProps) {
 
   // Keep the URL and the visible tab in step, both ways.
   useEffect(() => {
-    const onHash = () => setActiveTab(tabFromHash())
+    const onHash = () => setActiveTab(tabFromHash(isAdmin))
     window.addEventListener('hashchange', onHash)
     return () => window.removeEventListener('hashchange', onHash)
-  }, [])
+  }, [isAdmin])
 
   useEffect(() => {
     if (window.location.hash.slice(1) !== activeTab) {
@@ -361,12 +396,12 @@ export function App({ onSignOut }: AppProps) {
         const list = (await sRes.json()) as ApiStreamInfo[]
         for (const cam of list) {
           const was = prevActiveRef.current[cam.stream_id] ?? false
-          if (cam.alert_active && !was) {
+          if (cam.alarm_due && !was) {
             triggerAlarm(cam.alarm_duration_sec)
             // Fullscreen would hide the fire banner, so leave it when an alarm starts.
             if (document.fullscreenElement) void document.exitFullscreen()
           }
-          prevActiveRef.current[cam.stream_id] = cam.alert_active
+          prevActiveRef.current[cam.stream_id] = cam.alarm_due
         }
         trackCameras(list)
         setStreams(list)
@@ -376,7 +411,11 @@ export function App({ onSignOut }: AppProps) {
 
       // One dropped poll is normal; five seconds of silence is stale.
       if (hRes.ok && sRes.ok) setStale(false)
-      else if (Date.now() - lastOkAtRef.current > STALE_AFTER_MS) setStale(true)
+      else {
+        // Before the first good poll, start the silence clock at the first failure.
+        if (lastOkAtRef.current === 0) lastOkAtRef.current = Date.now()
+        if (Date.now() - lastOkAtRef.current > STALE_AFTER_MS) setStale(true)
+      }
 
       if (aRes.ok) {
         const raw = (await aRes.json()) as ApiAlertEvent[]
@@ -417,31 +456,6 @@ export function App({ onSignOut }: AppProps) {
     try {
       const res = await fetch(`${API_BASE}/api/v1/streams/scan`, { method: 'POST' })
       if (!res.ok) setErrorMsg('USB camera scan failed.')
-      await pollBackend()
-    } catch {
-      setErrorMsg(`Cannot reach backend at ${API_BASE}`)
-    } finally {
-      setBusy(false)
-    }
-  }
-
-  async function handleConnect(e: React.FormEvent) {
-    e.preventDefault()
-    if (!sourceInput.trim()) return
-    setErrorMsg(null)
-    setBusy(true)
-    try {
-      const res = await fetch(`${API_BASE}/api/v1/streams/connect`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ source: sourceInput.trim() }),
-      })
-      if (!res.ok) {
-        const err = (await res.json()) as { detail?: string }
-        setErrorMsg(err.detail ?? 'Failed to open camera source.')
-      } else {
-        setSourceInput('')
-      }
       await pollBackend()
     } catch {
       setErrorMsg(`Cannot reach backend at ${API_BASE}`)
@@ -500,6 +514,31 @@ export function App({ onSignOut }: AppProps) {
         method: 'POST',
       })
       if (!res.ok) setErrorMsg(`Could not reset the gate on ${streamId}.`)
+      await pollBackend()
+    } catch {
+      setErrorMsg(`Cannot reach backend at ${API_BASE}`)
+    } finally {
+      mutatingRef.current = false
+    }
+  }
+
+  /**
+   * Make one camera learn its surroundings again, after asking first because
+   * smoke in view during learning would be remembered as background.
+   * Input: its stream id. Returns nothing.
+   */
+  async function handleRelearn(streamId: string) {
+    if (mutatingRef.current) return
+    const sure = window.confirm(
+      `Learn the surroundings again on ${streamId}?\n\nFor about 20 seconds it will treat still, smoke-like spots as background. Only do this when there is no smoke or fire in view, for example after the camera was moved.`,
+    )
+    if (!sure) return
+    mutatingRef.current = true
+    try {
+      const res = await fetch(`${API_BASE}/api/v1/streams/${encodeURIComponent(streamId)}/relearn`, {
+        method: 'POST',
+      })
+      if (!res.ok) setErrorMsg(`Could not restart learning on ${streamId}.`)
       await pollBackend()
     } catch {
       setErrorMsg(`Cannot reach backend at ${API_BASE}`)
@@ -581,12 +620,12 @@ export function App({ onSignOut }: AppProps) {
   }, [streams])
 
   const activeAlertsCount = useMemo(
-    () => streams.filter((s) => s.alert_active).length,
+    () => streams.filter((s) => s.alarm_due).length,
     [streams],
   )
 
   const activeAlarms: ActiveAlarm[] = streams
-    .filter((s) => s.alert_active)
+    .filter((s) => s.alarm_due)
     .map((s) => ({
       id: s.stream_id,
       name: s.name,
@@ -610,23 +649,19 @@ export function App({ onSignOut }: AppProps) {
       <aside className="w-full lg:w-64 shrink-0 lg:h-dvh lg:sticky lg:top-0 lg:overflow-y-auto bg-dark-surface-container-low border-b lg:border-b-0 lg:border-r border-dark-outline-variant flex flex-col justify-between gap-4 p-3 lg:p-4">
         <div className="flex flex-col gap-3 lg:gap-6">
           <div className="flex items-center gap-2 px-1">
-            <div className="w-9 h-9 rounded-lg bg-dark-primary-container text-dark-on-primary-container flex items-center justify-center shrink-0">
-              <span className="material-symbols-outlined text-lg" aria-hidden="true">
-                local_fire_department
-              </span>
-            </div>
+            <Logo size={36} />
             <div className="flex flex-col min-w-0">
               <span className="font-title text-[15px] font-semibold text-dark-on-surface truncate">
                 CCTV Fire Vision
               </span>
               <span className="font-mono text-[11px] text-dark-on-surface-variant">
-                YOLO11s and ConvLSTM
+                YOLO11s detector
               </span>
             </div>
           </div>
 
           <nav aria-label="Primary" className="grid grid-cols-2 sm:grid-cols-4 lg:flex lg:flex-col gap-1">
-            {NAV_ITEMS.map((item) => (
+            {NAV_ITEMS.filter((item) => isAdmin || !ADMIN_TABS.includes(item.id)).map((item) => (
               <button
                 key={item.id}
                 type="button"
@@ -658,67 +693,31 @@ export function App({ onSignOut }: AppProps) {
             ))}
           </nav>
 
-          <button
-            type="button"
-            onClick={() => setShowAddCamera((open) => !open)}
-            aria-expanded={showAddCamera}
-            className="lg:hidden rounded-lg border border-dark-outline-variant px-3 py-2 text-[13px] font-semibold"
-          >
-            {showAddCamera ? 'Hide camera setup' : 'Add camera'}
-          </button>
-
-          {/* Dynamic Camera Connection Controls */}
-          <div
-            className={`${showAddCamera ? 'flex' : 'hidden'} lg:flex rounded-lg bg-dark-surface-container border border-dark-outline-variant p-3 flex-col gap-2.5`}
-          >
-            <span className="font-label text-[11px] font-semibold text-dark-on-surface-variant">
-              Add Camera / Phone
-            </span>
+          {/* Add device: opens the setup dialog with the camera and its questions */}
+          <div className="rounded-lg bg-dark-surface-container border border-dark-outline-variant p-3 flex flex-col gap-2.5">
             <button
               type="button"
-              onClick={handleScanUsb}
-              disabled={busy}
-              className="w-full py-1.5 px-2.5 rounded bg-dark-surface-container-high hover:bg-dark-surface-container-highest text-dark-on-surface text-[12px] font-semibold flex items-center justify-center gap-1.5 border border-dark-outline-variant/60"
+              onClick={() => setShowSetup(true)}
+              className="w-full min-h-11 px-3 rounded bg-dark-tertiary-container text-dark-on-tertiary-container text-[14px] font-semibold hover:opacity-90 flex items-center justify-center gap-2"
             >
-              <span className="material-symbols-outlined text-[16px]" aria-hidden="true">
-                usb
+              <span className="material-symbols-outlined text-[20px]" aria-hidden="true">
+                add
               </span>
-              <span>{busy ? 'Scanning...' : 'Scan USB Cameras'}</span>
+              <span>Add device</span>
             </button>
-            <div className="grid grid-cols-4 gap-1">
-              {[
-                { label: 'USB 1', val: '1' },
-                { label: 'Wi-Fi', val: 'http://192.168.1.25:8080/video' },
-                { label: 'RTSP', val: 'rtsp://192.168.1.50:554/stream1' },
-                { label: 'MP4', val: 'outputs/demo.mp4' },
-              ].map((preset) => (
-                <button
-                  key={preset.label}
-                  type="button"
-                  onClick={() => setSourceInput(preset.val)}
-                  className="py-0.5 rounded bg-dark-surface-container-highest/60 hover:bg-dark-surface-container-highest text-[10px] font-mono text-dark-on-surface-variant"
-                >
-                  {preset.label}
-                </button>
-              ))}
-            </div>
-            <form onSubmit={handleConnect} className="flex gap-1.5">
-              <input
-                type="text"
-                aria-label="Camera number or video address"
-                value={sourceInput}
-                onChange={(e) => setSourceInput(e.target.value)}
-                placeholder="0 or http://ip:8080/video"
-                className="flex-1 min-w-0 rounded bg-dark-surface-container-lowest border border-dark-outline-variant px-2 py-1 text-[12px] text-dark-on-surface font-mono focus:outline-none focus:border-dark-tertiary"
-              />
+            {isAdmin && (
               <button
-                type="submit"
+                type="button"
+                onClick={handleScanUsb}
                 disabled={busy}
-                className="px-2.5 py-1 rounded bg-dark-tertiary-container text-dark-on-tertiary-container text-[12px] font-semibold hover:opacity-90"
+                className="w-full py-1.5 px-2.5 rounded bg-dark-surface-container-high hover:bg-dark-surface-container-highest text-dark-on-surface text-[12px] font-semibold flex items-center justify-center gap-1.5 border border-dark-outline-variant/60"
               >
-                Add
+                <span className="material-symbols-outlined text-[16px]" aria-hidden="true">
+                  usb
+                </span>
+                <span>{busy ? 'Scanning...' : 'Scan USB cameras (default settings)'}</span>
               </button>
-            </form>
+            )}
             {errorMsg && (
               <p role="alert" className="text-[12px] text-critical">
                 {errorMsg}
@@ -788,16 +787,23 @@ export function App({ onSignOut }: AppProps) {
               <span className="text-dark-outline-variant">|</span>
               <span>Alarm: {config ? `${config.alarm_duration_sec}s` : '5s'}</span>
             </div>
-            <button
-              type="button"
-              onClick={handleExportTelemetry}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded bg-dark-tertiary-container text-dark-on-tertiary-container text-[13px] font-semibold whitespace-nowrap hover:opacity-90"
-            >
-              <span className="material-symbols-outlined text-[17px]" aria-hidden="true">
-                download
+            {isAdmin && (
+              <button
+                type="button"
+                onClick={handleExportTelemetry}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded bg-dark-tertiary-container text-dark-on-tertiary-container text-[13px] font-semibold whitespace-nowrap hover:opacity-90"
+              >
+                <span className="material-symbols-outlined text-[17px]" aria-hidden="true">
+                  download
+                </span>
+                <span>Export Telemetry</span>
+              </button>
+            )}
+            {email && (
+              <span className="text-[12px] text-dark-on-surface-variant whitespace-nowrap">
+                {email} · {isAdmin ? 'Admin' : 'User'}
               </span>
-              <span>Export Telemetry</span>
-            </button>
+            )}
             <button
               type="button"
               onClick={onSignOut}
@@ -871,16 +877,16 @@ export function App({ onSignOut }: AppProps) {
                   </span>
                   <h2 className="font-headline text-lg font-semibold">No cameras connected</h2>
                   <p className="text-[13px] text-dark-on-surface-variant max-w-md">
-                    Connect your phone via <strong>Iriun / DroidCam</strong> (USB) or{' '}
-                    <strong>IP Webcam</strong> (<code>http://&lt;phone-ip&gt;:8080/video</code>) using Add camera. Only connected cameras appear here.
+                    Press <strong>Add device</strong> to connect a USB camera, an RTSP camera, or a phone
+                    (<strong>IP Webcam</strong>, <strong>Iriun / DroidCam</strong>), and answer a few questions about
+                    the place it watches. Only connected cameras appear here.
                   </p>
                   <button
                     type="button"
-                    onClick={handleScanUsb}
-                    disabled={busy}
+                    onClick={() => setShowSetup(true)}
                     className="mt-2 px-4 py-2 rounded-lg bg-dark-tertiary-container text-dark-on-tertiary-container text-[13px] font-semibold"
                   >
-                    {busy ? 'Scanning...' : 'Scan USB Cameras'}
+                    + Add device
                   </button>
                 </section>
               ) : (
@@ -903,13 +909,15 @@ export function App({ onSignOut }: AppProps) {
                         </button>
                       ))}
                     </div>
-                    <button
-                      type="button"
-                      onClick={handleStopAll}
-                      className="ml-auto px-3 py-1.5 rounded-lg border border-critical text-critical text-[12px] font-semibold hover:bg-critical/20"
-                    >
-                      Stop all cameras
-                    </button>
+                    {isAdmin && (
+                      <button
+                        type="button"
+                        onClick={handleStopAll}
+                        className="ml-auto px-3 py-1.5 rounded-lg border border-critical text-critical text-[12px] font-semibold hover:bg-critical/20"
+                      >
+                        Stop all cameras
+                      </button>
+                    )}
                   </div>
                   <section
                     aria-label="Camera wall"
@@ -923,7 +931,9 @@ export function App({ onSignOut }: AppProps) {
                         state={toAlertState(cam.state)}
                         stale={stale}
                         onResetGate={handleResetGate}
+                        onRelearn={handleRelearn}
                         onDisconnect={handleDisconnect}
+                        canManage={isAdmin}
                       />
                     ))}
                   </section>
@@ -1005,7 +1015,7 @@ export function App({ onSignOut }: AppProps) {
                             <span
                               className={`px-2 py-0.5 rounded font-mono text-[11px] font-semibold ${stateBadgeClass(st)}`}
                             >
-                              {st}
+                              {st} · Stage {a.stage}
                             </span>
                             <div className="min-w-0">
                               <p className="text-[13px] font-semibold break-words">
@@ -1035,7 +1045,7 @@ export function App({ onSignOut }: AppProps) {
             </section>
           )}
 
-          {activeTab === 'diagnostics' && (
+          {activeTab === 'diagnostics' && isAdmin && (
             <section className="grid grid-cols-1 md:grid-cols-3 gap-4">
               <div className="rounded-xl bg-dark-surface-container border border-dark-outline-variant p-4">
                 <p className="text-[12px] text-dark-on-surface-variant">Pipeline Mode &amp; Device</p>
@@ -1071,7 +1081,7 @@ export function App({ onSignOut }: AppProps) {
             </section>
           )}
 
-          {activeTab === 'settings' && (
+          {activeTab === 'settings' && isAdmin && (
             <section className="max-w-xl rounded-xl bg-dark-surface-container border border-dark-outline-variant p-6">
               <h2 className="font-headline text-lg font-semibold mb-1">
                 PersistenceGate &amp; Alarm Settings
@@ -1169,6 +1179,15 @@ export function App({ onSignOut }: AppProps) {
           )}
         </main>
       </div>
+
+      {showSetup && (
+        <SetupDialog
+          apiBase={API_BASE}
+          firstRun={firstRun && streams.length === 0}
+          onConnected={pollBackend}
+          onClose={() => setShowSetup(false)}
+        />
+      )}
     </div>
   )
 }

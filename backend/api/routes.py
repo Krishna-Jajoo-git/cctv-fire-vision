@@ -14,6 +14,7 @@ from backend.api.schemas import (
     GateConfigSchema,
     HealthResponse,
     MetricsSummaryResponse,
+    RelearnStreamResponse,
     ResetStreamResponse,
     ScanCamerasResponse,
     StreamInfoSchema,
@@ -102,7 +103,9 @@ def connect_stream(
 ) -> StreamInfoSchema:
     """Connect a USB index, RTSP URL, HTTP phone stream, or local video file."""
     manager = _get_manager(request)
-    info = manager.connect_stream(source=payload.source, name=payload.name)
+    info = manager.connect_stream(
+        source=payload.source, name=payload.name, answers=payload.answers
+    )
     if info is None:
         raise HTTPException(
             status_code=400,
@@ -211,6 +214,23 @@ def reset_stream(stream_id: str, request: Request) -> ResetStreamResponse:
     manager = _get_manager(request)
     state = manager.reset_stream(stream_id)
     return ResetStreamResponse(stream_id=stream_id, status="reset", state=state)
+
+
+@router.post(
+    "/api/v1/streams/{stream_id}/relearn",
+    response_model=RelearnStreamResponse,
+    tags=["streams"],
+)
+def relearn_stream(stream_id: str, request: Request) -> RelearnStreamResponse:
+    """Make a camera learn its surroundings again (after it was moved or the scene changed).
+
+    Responds 404 when the camera is unknown or has scene learning switched off.
+    Do not use it right after a real fire: smoke that lingers could be learned as background.
+    """
+    manager = _get_manager(request)
+    if not manager.relearn_stream(stream_id):
+        raise HTTPException(status_code=404, detail="Camera not found or scene learning is off")
+    return RelearnStreamResponse(stream_id=stream_id, status="relearning")
 
 
 @router.websocket("/api/v1/streams/{stream_id}/events")

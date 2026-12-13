@@ -1,6 +1,8 @@
 /** @type {import('tailwindcss').Config} */
-// Hallmark theme: Midnight (by request). This file is the only place a colour is
-// declared (Floor 1); components name tokens, never hex. Every value carries
+// Light theme (white background), by request. This file is the only place a colour is
+// declared; components name tokens, never hex. The token names still start with
+// "dark-" because every component already uses them; only the values changed, so the
+// whole site (public pages and dashboard) flips together. Every value carries
 // <alpha-value> so the existing /20 and /60 opacity classes still resolve.
 const ink = (lightness, chroma, hue) => `oklch(${lightness}% ${chroma} ${hue} / <alpha-value>)`
 
@@ -9,35 +11,35 @@ export default {
   theme: {
     extend: {
       colors: {
-        // Midnight ground: one hue (264) in steps of lightness, deepest to raised.
-        'dark-surface': ink(14, 0.048, 264),
-        'dark-background': ink(14, 0.048, 264),
-        'dark-surface-container-lowest': ink(10.5, 0.04, 264),
-        'dark-surface-container-low': ink(17, 0.05, 264),
-        'dark-surface-container': ink(19, 0.052, 264),
-        'dark-surface-container-high': ink(23, 0.055, 264),
-        'dark-surface-container-highest': ink(27, 0.058, 264),
-        // Cool white ink, never pure.
-        'dark-on-surface': ink(95, 0.016, 250),
-        'dark-on-surface-variant': ink(73, 0.04, 256),
-        'dark-outline': ink(40, 0.06, 262),
-        'dark-outline-variant': ink(30, 0.058, 264),
-        // One azure signal, kept under 5% of the viewport.
-        'dark-primary': ink(64, 0.22, 24),
-        'dark-on-primary': ink(15, 0.04, 264),
-        'dark-primary-container': ink(80, 0.11, 230),
-        'dark-on-primary-container': ink(16, 0.05, 264),
-        'dark-tertiary': ink(88, 0.05, 245),
-        'dark-on-tertiary': ink(16, 0.05, 264),
-        'dark-tertiary-container': ink(80, 0.11, 230),
-        'dark-on-tertiary-container': ink(16, 0.05, 264),
-        // App state. Fire and smoke are the only warm colours on the page.
-        success: ink(74, 0.13, 168),
-        'on-success': ink(16, 0.05, 264),
-        warning: ink(80, 0.15, 78),
-        'on-warning': ink(18, 0.05, 264),
-        critical: ink(64, 0.22, 24),
-        'on-critical': ink(15, 0.04, 264),
+        // White ground, then faint cool greys for raised and sunken areas.
+        'dark-surface': ink(100, 0, 0),
+        'dark-background': ink(100, 0, 0),
+        'dark-surface-container-lowest': ink(100, 0, 0),
+        'dark-surface-container-low': ink(98.4, 0.004, 250),
+        'dark-surface-container': ink(97, 0.006, 250),
+        'dark-surface-container-high': ink(94.6, 0.009, 250),
+        'dark-surface-container-highest': ink(91.5, 0.012, 250),
+        // Navy ink on white. Body text 16:1, secondary text 7.6:1.
+        'dark-on-surface': ink(21, 0.04, 265),
+        'dark-on-surface-variant': ink(44, 0.04, 257),
+        'dark-outline': ink(62, 0.025, 255),
+        'dark-outline-variant': ink(90, 0.012, 255),
+        // One blue accent for actions and the current page (5.9:1 on white).
+        'dark-primary': ink(52, 0.2, 27),
+        'dark-on-primary': ink(100, 0, 0),
+        'dark-primary-container': ink(50, 0.12, 240),
+        'dark-on-primary-container': ink(100, 0, 0),
+        'dark-tertiary': ink(50, 0.12, 240),
+        'dark-on-tertiary': ink(100, 0, 0),
+        'dark-tertiary-container': ink(50, 0.12, 240),
+        'dark-on-tertiary-container': ink(100, 0, 0),
+        // App state. Red and orange stay reserved for fire and smoke.
+        success: ink(48, 0.13, 160),
+        'on-success': ink(100, 0, 0),
+        warning: ink(78, 0.16, 78),
+        'on-warning': ink(22, 0.05, 60),
+        critical: ink(52, 0.2, 27),
+        'on-critical': ink(100, 0, 0),
       },
       fontFamily: {
         display: ['"Mona Sans"', 'ui-sans-serif', 'system-ui', 'sans-serif'],
@@ -45,21 +47,23 @@ export default {
         title: ['"Mona Sans"', 'ui-sans-serif', 'system-ui', 'sans-serif'],
         body: ['"Mona Sans"', 'ui-sans-serif', 'system-ui', 'sans-serif'],
         label: ['"Mona Sans"', 'ui-sans-serif', 'system-ui', 'sans-serif'],
-        // Midnight allows no mono face; the measurement role keeps its name, set tabular.
         mono: ['"Mona Sans"', 'ui-sans-serif', 'system-ui', 'sans-serif'],
       },
-      // Midnight is square end to end, so the radius scale is zeroed once here
-      // rather than edited on every component.
+      // Soft corners for cards and buttons; pills stay fully round.
       borderRadius: {
         none: '0px',
-        sm: '0px',
-        DEFAULT: '0px',
-        md: '0px',
-        lg: '0px',
-        xl: '0px',
-        '2xl': '0px',
-        '3xl': '0px',
-        full: '0px',
+        sm: '4px',
+        DEFAULT: '6px',
+        md: '8px',
+        lg: '10px',
+        xl: '14px',
+        '2xl': '18px',
+        '3xl': '24px',
+        full: '9999px',
+      },
+      boxShadow: {
+        // One elevation step for cards that need to lift off the white page.
+        card: '0 1px 2px oklch(21% 0.04 265 / 0.06), 0 4px 16px oklch(21% 0.04 265 / 0.06)',
       },
     },
   },

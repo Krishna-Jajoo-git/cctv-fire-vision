@@ -1,7 +1,7 @@
 """Reject static glare by verifying that borderline smoke boxes change over time."""
 
 from collections import deque
-from typing import Any, Deque, Optional, Tuple
+from typing import Any, Deque, Mapping, Optional, Tuple
 
 import cv2
 import numpy as np
@@ -31,6 +31,25 @@ class SmokeMotionCheck:
         self.noise_floor = noise_floor
         self.high_conf_bypass = high_conf_bypass
         self.history: Deque[Tuple[float, np.ndarray]] = deque()
+
+    @classmethod
+    def from_config(cls, cfg: Mapping[str, Any]) -> Optional["SmokeMotionCheck"]:
+        """Build a check from the ``physics.smoke_motion`` section of ``config.yaml``.
+
+        Args:
+            cfg: Parsed ``physics.smoke_motion`` mapping; missing keys keep defaults.
+
+        Returns:
+            A configured ``SmokeMotionCheck``, or None when ``enabled`` is false.
+        """
+        if not bool(cfg.get("enabled", True)):
+            return None
+        return cls(
+            lookback_s=float(cfg.get("lookback_s", 1.5)),
+            min_changed=float(cfg.get("min_changed", 0.08)),
+            noise_floor=float(cfg.get("noise_floor", 6.0)),
+            high_conf_bypass=float(cfg.get("high_conf_bypass", 0.55)),
+        )
 
     def reset(self) -> None:
         """Clear stored frame history when a camera stream resets."""

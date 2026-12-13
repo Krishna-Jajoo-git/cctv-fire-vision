@@ -447,6 +447,49 @@
           }
         }
       }
+    },
+    "/api/v1/streams/{stream_id}/relearn": {
+      "post": {
+        "tags": [
+          "streams"
+        ],
+        "summary": "Relearn Stream",
+        "description": "Make a camera learn its surroundings again (after it was moved or the scene changed).\n\nResponds 404 when the camera is unknown or has scene learning switched off.\nDo not use it right after a real fire: smoke that lingers could be learned as background.",
+        "operationId": "relearn_stream_api_v1_streams__stream_id__relearn_post",
+        "parameters": [
+          {
+            "name": "stream_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Stream Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RelearnStreamResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
     }
   },
   "components": {
@@ -494,6 +537,12 @@
             "type": "string",
             "title": "Reason"
           },
+          "stage": {
+            "type": "integer",
+            "minimum": 1.0,
+            "title": "Stage",
+            "default": 1
+          },
           "event_id": {
             "type": "string",
             "title": "Event Id"
@@ -524,6 +573,49 @@
         "title": "AlertState",
         "description": "4-value operational state enum (3 active in Phase 1, UNCERTAIN reserved)."
       },
+      "CameraAnswersSchema": {
+        "properties": {
+          "place": {
+            "type": "string",
+            "maxLength": 64,
+            "title": "Place",
+            "default": "other"
+          },
+          "environment": {
+            "type": "string",
+            "enum": [
+              "indoor",
+              "outdoor"
+            ],
+            "title": "Environment",
+            "default": "indoor"
+          },
+          "routine": {
+            "type": "string",
+            "enum": [
+              "none",
+              "flame",
+              "smoke",
+              "both"
+            ],
+            "title": "Routine",
+            "default": "none"
+          },
+          "sensitivity": {
+            "type": "string",
+            "enum": [
+              "low",
+              "normal",
+              "high"
+            ],
+            "title": "Sensitivity",
+            "default": "normal"
+          }
+        },
+        "type": "object",
+        "title": "CameraAnswersSchema",
+        "description": "Onboarding answers describing the place a camera watches."
+      },
       "ConnectStreamRequest": {
         "properties": {
           "source": {
@@ -543,6 +635,16 @@
               }
             ],
             "title": "Name"
+          },
+          "answers": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CameraAnswersSchema"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "type": "object",
@@ -861,6 +963,26 @@
         "title": "PhysicsSchema",
         "description": "ROI-restricted Farneback optical-flow emergence kinematics."
       },
+      "RelearnStreamResponse": {
+        "properties": {
+          "stream_id": {
+            "type": "string",
+            "title": "Stream Id"
+          },
+          "status": {
+            "type": "string",
+            "const": "relearning",
+            "title": "Status"
+          }
+        },
+        "type": "object",
+        "required": [
+          "stream_id",
+          "status"
+        ],
+        "title": "RelearnStreamResponse",
+        "description": "Confirmation that a camera started learning its surroundings again."
+      },
       "ResetStreamResponse": {
         "properties": {
           "stream_id": {
@@ -1008,6 +1130,34 @@
             ],
             "title": "Active Class"
           },
+          "stage": {
+            "type": "integer",
+            "minimum": 0.0,
+            "title": "Stage",
+            "default": 0
+          },
+          "alarm_due": {
+            "type": "boolean",
+            "title": "Alarm Due",
+            "default": false
+          },
+          "max_stage": {
+            "type": "integer",
+            "minimum": 1.0,
+            "title": "Max Stage",
+            "default": 3
+          },
+          "profile": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Profile"
+          },
           "confidence": {
             "type": "number",
             "maximum": 1.0,
@@ -1051,6 +1201,23 @@
             "type": "boolean",
             "title": "Auto Threshold",
             "default": true
+          },
+          "learning": {
+            "type": "boolean",
+            "title": "Learning",
+            "default": false
+          },
+          "learning_remaining_sec": {
+            "type": "number",
+            "minimum": 0.0,
+            "title": "Learning Remaining Sec",
+            "default": 0.0
+          },
+          "background_regions": {
+            "type": "integer",
+            "minimum": 0.0,
+            "title": "Background Regions",
+            "default": 0
           },
           "fps": {
             "type": "number",

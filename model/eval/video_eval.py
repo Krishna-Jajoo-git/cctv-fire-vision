@@ -11,6 +11,7 @@ from statistics import median
 from typing import Any, Dict, List, Mapping, Optional, Sequence, Tuple
 
 from backend.decision.persistence_gate import PersistenceGate
+from backend.decision.smoke_motion import SmokeMotionCheck
 from backend.decision.state import Box, FrameEvidence
 from model.eval.metrics import (
     compute_binary_metrics,
@@ -58,6 +59,37 @@ class VideoOutcome:
     false_alarms: int
     negative_sec: float
     place: str = ""
+    alert_count: int = 0  # every alert that started in this video, before or after onset
+
+
+def drop_static_smoke(
+    check: Optional[SmokeMotionCheck],
+    image: Any,
+    timestamp_sec: float,
+    smoke_boxes: Sequence[Box],
+) -> Tuple[Box, ...]:
+    """Apply the live camera's static-glare filter to one frame's smoke boxes.
+
+    Mirrors ``CameraWorker``: the frame is recorded first, then each smoke box is
+    kept only if it is confident enough or its pixels are changing.
+
+    Args:
+        check: Per-video ``SmokeMotionCheck`` (None disables the filter).
+        image: BGR frame, ``(H, W, 3)`` uint8.
+        timestamp_sec: Frame time in seconds, used for the look-back window.
+        smoke_boxes: ``(x1, y1, x2, y2, conf)`` smoke detections for this frame.
+
+    Returns:
+        The boxes that survive the filter.
+    """
+    if check is None:
+        return tuple(smoke_boxes)
+    check.add(image, timestamp_sec)
+    return tuple(
+        box
+        for box in smoke_boxes
+        if check.is_moving(tuple(int(v) for v in box[:4]), confidence=box[4])
+    )
 
 
 def load_labels(path: Path) -> List[VideoLabel]:
@@ -184,6 +216,7 @@ def score_video(
         false_alarms=sum(1 for t in starts if t < onset),
         negative_sec=min(onset, duration_sec),
         place=video.place,
+        alert_count=len(starts),
     )
 
 
@@ -225,6 +258,7 @@ def summarise(outcomes: Sequence[VideoOutcome]) -> Dict[str, Any]:
     """
     positives = [o for o in outcomes if o.label in POSITIVE_LABELS]
     negatives = [o for o in outcomes if o.label in NEGATIVE_LABELS]
+    detected_positives = [o for o in positives if o.detected]
     per_class = {
         name: {
             "videos": sum(o.label == name for o in positives),
@@ -266,4 +300,42 @@ def summarise(outcomes: Sequence[VideoOutcome]) -> Dict[str, Any]:
         "precision": precision,
         "recall": recall,
         "f1": f1,
+        # One smoke event split into several alerts shows up as a number above 1.
+        "alerts_per_detected_video": (
+            sum(o.alert_count for o in detected_positives) / len(detected_positives)
+            if detected_positives
+            else None
+        ),
     }
+
+
+def sweep_cooldowns(
+    items: Sequence[Tuple[VideoLabel, Sequence[FrameDetections], float]],
+    gate_cfg: Mapping[str, Any],
+    cooldowns: Sequence[int],
+    methods: Sequence[str] = ("gate_fixed", "gate_auto"),
+) -> Dict[int, Dict[str, Dict[str, Any]]]:
+    """Re-score the same detections with different alert hold times.
+
+    The detector is not run again, so this is cheap once detections exist.
+
+    Args:
+        items: ``(label, detections, duration_sec)`` for each video.
+        gate_cfg: The ``decision_gate`` section of the config.
+        cooldowns: Hold times to try, in frames after the last confirmed hit.
+        methods: Gate rules to score (``single_frame`` ignores the hold time).
+
+    Returns:
+        ``{cooldown_frames: {method: summary}}`` where each summary comes from
+        ``summarise``.
+    """
+    results: Dict[int, Dict[str, Dict[str, Any]]] = {}
+    for cooldown in cooldowns:
+        cfg = {**gate_cfg, "cooldown_frames": int(cooldown)}  # override only the hold time
+        results[int(cooldown)] = {
+            method: summarise(
+                [score_video(video, frames, duration, method, cfg) for video, frames, duration in items]
+            )
+            for method in methods
+        }
+    return results

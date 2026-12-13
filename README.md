@@ -1,149 +1,134 @@
 # cctv-fire-vision
 
-A video-only spatiotemporal early fire and smoke detection framework built on **PyTorch 2.x** and **Ultralytics YOLO11s**, designed to detect early smoke emergence while suppressing false alarms from visually similar distractors (fog, clouds, steam, dust, and glare).
+Early fire and smoke detection for ordinary CCTV, USB and phone cameras, built on **PyTorch 2.x** and **Ultralytics YOLO11s**. It tries to alert early while ignoring things that only look like fire (fog, clouds, steam, dust, glare), and it tunes how patient it is to the place each camera watches.
+
+It supplements certified fire detectors and alarms. It does not replace them.
 
 ---
 
-## Architecture Overview
+## What it does today
 
-1. **Data Ingestion (`model/data/`)**
-   - [frame_extractor.py](model/data/frame_extractor.py): Fixed-FPS (`2.0–3.0 FPS`) RGB frame extraction interface from CCTV streams.
-   - [sliding_window.py](model/data/sliding_window.py): Overlapping **8-frame** temporal window generator (`window_size: 8`, `window_stride: 2`).
-2. **Spatial Backbone (`model/detectors/spatial_detector.py`)**
-1. **Data Ingestion (`model/data/`)**
-   - [frame_extractor.py](model/data/frame_extractor.py): Fixed-FPS (`2.0–3.0 FPS`) RGB frame extraction interface from CCTV streams.
-   - [sliding_window.py](model/data/sliding_window.py): Overlapping **8-frame** temporal window generator (`window_size: 8`, `window_stride: 2`).
-2. **Spatial Backbone (`model/detectors/spatial_detector.py`)**
-   - Ultralytics **YOLO11s** (`yolo11s.pt`) fine-tuned for 2 classes (`fire`, `smoke`) with forward hooks at **`P3` (stride 8)** and **`P4`** to preserve small early-stage plumes.
-3. **Temporal Head (`model/temporal/temporal_convlstm.py`)**
-3. **Temporal Head (`model/temporal/temporal_convlstm.py`)**
-   - 2-layer **ConvLSTM** (`hidden_channels: 64`, `kernel_size: 3`) operating over 8-frame spatial feature sequences.
-4. **Emergence Physics (`model/physics/optical_flow.py`)**
-4. **Emergence Physics (`model/physics/optical_flow.py`)**
-   - ROI-restricted **Farnebäck** dense optical flow evaluating upward plume velocity ($\bar{v}_y < 0$), bounding-box expansion rate $d(\text{Area})/dt$, and regional edge-gradient degradation.
-5. **Decision & Backend API (`backend/`)**
-   - Deterministic **N-of-M (`3-of-5` windows)** FIFO persistence gate with cooldown hysteresis in [persistence_gate.py](backend/decision/persistence_gate.py).
-   - 4-value operational `AlertState` enum in [state.py](backend/decision/state.py): `SMOKE`, `FIRE`, `NO_EVENT`, and `UNCERTAIN`.
-   - FastAPI REST & WebSocket service in [backend/api/](backend/api/app.py).
-6. **Evaluation & Deployment (`model/eval/`, `model/deploy/`)**
-   - [metrics.py](model/eval/metrics.py): Binary classification metrics, Time-to-Detection (`TTD`), and False Alarms per Hour (`FAH`) with **95% Poisson confidence intervals**.
-   - [export.py](model/deploy/export.py): Phase 2 ONNX (`export_onnx`) and TensorRT (`build_tensorrt_engine`) export interfaces.
+1. **Detects** fire and smoke in each frame with a YOLO11s model trained on D-Fire (`models/best.pt`; class 0 = smoke, class 1 = fire).
+2. **Confirms over time** with an N-of-M persistence gate, so one odd frame never raises an alarm. A static-glare check (`SmokeMotionCheck`) drops smoke boxes that never move.
+3. **Gives each alert a stage.** Stage 1 when fire or smoke is confirmed; one stage up each time the detection stays clearly bigger (smoke turning into fire is one step up); at most 3 stages. Every step up sends a new phone alert. The stage comes from how big the detection box becomes. That is a heuristic, not a measured severity.
+4. **Adapts to the place.** When a camera is added, the user answers four questions: where it is, indoors or outdoors, whether flame or smoke is part of normal work there, and how sensitive detection should be. The answers choose how long the system watches, its thresholds, and the stage at which it first alarms (for example, where flame is normal work, such as a kitchen, it alarms only once the fire has grown). Places are grouped by how likely and how costly a fire is there, using Indian fire data (NCRB and others; see `docs/RESEARCH_SOURCES.md`). Detection is never switched off by any answer. A new camera also spends its first 20 seconds learning its surroundings: still, smoke-like spots such as a wall are remembered and ignored, while fire and moving or growing smoke never are.
+5. **Shows it in a website:** nine public pages on a white theme (including a Demo and a Login), a five-camera demo of recorded clips, a demo login, and a dashboard where "Add device" (+) connects more cameras.
+
+### What is not built yet
+
+The original plan also had a spatial attention block, a ConvLSTM temporal head and optical-flow motion checks. The ConvLSTM is an untrained shell, optical flow is an empty stub, and neither is used by the live pipeline. The live pipeline today is detector, gate, glare check, and severity stage. See [docs/TODO.md](docs/TODO.md) for the full list and for what the evaluation has and has not shown.
+
+### Caveats
+
+- The per-place settings (`location_profiles` in `shared/configs/config.yaml`) are **starting values that have not been validated on real sites**. Tune them on matching footage before relying on them.
+- The evaluation so far uses public clips (MIVIA, D-Fire), not our own cameras, with only 14.8 minutes of true negatives. Numbers are in [docs/TODO.md](docs/TODO.md).
+- The website login is a **placeholder**, not authentication. `admin@gmail.com` with password `admin` is the admin (full access); any other Gmail address with any password is a user (watch cameras, view incidents, add devices; no Settings, Diagnostics, telemetry export, USB scan, reset or disconnect). The roles only hide controls in the page: the backend API has no login, so anyone who can reach it can call it directly.
+- The recorded fire clip in the demo comes from the MIVIA set. Its licence is not confirmed and it carries a third-party watermark.
 
 ---
 
-## Project Structure
+## How a frame becomes an alert
+
+```text
+camera / video file
+   │  sampled at 2 frames per second
+   ▼
+YOLO11s (models/best.pt)  ──►  fire / smoke boxes with confidence
+   ▼
+SmokeMotionCheck          ──►  drops smoke that never moves (glare)
+   ▼
+PersistenceGate           ──►  N-of-M window, thresholds from the camera's profile
+   ▼
+SeverityTracker           ──►  stage 1..3, and whether a phone alert is due
+   ▼
+FastAPI  ──►  React dashboard and webhook (phone alert)
+```
+
+The profile (window, thresholds, growth factor, first alarm stage) comes from `backend/decision/location_profile.py`, which reads `shared/configs/config.yaml`. Observation time is set in seconds and converted to frames at the sample rate.
+
+---
+
+## Project structure
 
 ```text
 cctv-fire-vision/
-├── model/                       # [Model & Eval Track]
-├── model/                       # [Model & Eval Track]
-│   ├── data/                    # FrameExtractor & SlidingWindowDataset
-│   ├── detectors/               # SpatialDetector (YOLO11s + P3/P4 hooks)
-│   ├── temporal/                # TemporalConvLSTM (2-layer, 64 ch)
-│   ├── detectors/               # SpatialDetector (YOLO11s + P3/P4 hooks)
-│   ├── temporal/                # TemporalConvLSTM (2-layer, 64 ch)
-│   ├── physics/                 # OpticalFlowAnalyzer (Farnebäck kinematics)
-│   ├── eval/                    # Binary metrics, TTD, FAH & 95% Poisson CI
-│   ├── eval/                    # Binary metrics, TTD, FAH & 95% Poisson CI
-│   ├── deploy/                  # ONNX / TensorRT export stubs
-│   └── utils/                   # Structured logging & deterministic seeding
-├── backend/                     # [Backend Track]
-│   ├── api/                     # FastAPI REST & WebSocket service
-│   └── decision/                # AlertState & PersistenceGate (3-of-5)
-├── frontend/                    # [Frontend Track]
-│   └── src/                     # types/, mocks/, services/, components/
-├── shared/                      # [Shared Single Source of Truth]
-│   ├── configs/config.yaml      # Centralized model, gate, physics, and eval config
-│   └── contracts/openapi.json   # Shared Backend <-> Frontend OpenAPI schema
-├── data/                        # Raw, processed, cached P3/P4 features & manifests
-├── docs/                        # Proposals & implementation plans
-├── tests/                       # Unit & API tests
-├── Dockerfile
-├── docker-compose.yml
-├── requirements.txt
-└── run_eval.py
+├── backend/
+│   ├── api/                  # FastAPI REST and WebSocket service, camera workers
+│   └── decision/             # PersistenceGate, SmokeMotionCheck, LocationProfile, SeverityTracker, AlertState
+├── model/                    # data, detectors, temporal (shell), physics (stub), eval, deploy, utils
+├── frontend/my-app/          # React + Vite website: Home, Demo, Login, dashboard, SetupDialog
+├── shared/
+│   ├── configs/config.yaml   # thresholds, gate, severity, location profiles (single source of truth)
+│   └── contracts/openapi.json
+├── scripts/                  # video evaluation, video detection, demo timeline
+├── tests/
+├── docs/
+├── Dockerfile, docker-compose.yml, requirements.txt, run_eval.py
+└── RUN_GUIDE.md
 ```
 
-See [docs/TECHNICAL_GUIDE.md](docs/TECHNICAL_GUIDE.md) for the full folder-by-folder and file-by-file breakdown, and [AGENTS.md](AGENTS.md) for contributor/AI-agent rules.
+See [docs/TECHNICAL_GUIDE.md](docs/TECHNICAL_GUIDE.md) for the folder-by-folder and file-by-file breakdown, [RUN_GUIDE.md](RUN_GUIDE.md) for step-by-step running, and [AGENTS.md](AGENTS.md) for contributor and AI-agent rules.
 
 ---
 
-## Setup & Quick Start (Windows PowerShell)
+## Quick start
 
-### 1. Create & Activate Virtual Environment (Python 3.11)
+macOS or Linux:
+
+```bash
+python3 -m venv .venv
+.venv/bin/pip install -r requirements.txt
+npm --prefix frontend/my-app install
+
+.venv/bin/python run_eval.py --config shared/configs/config.yaml --dry-run
+.venv/bin/python -m pytest -v
+
+# backend (DISABLE_CAMERA_PROBE=1 skips scanning for USB cameras at startup)
+DISABLE_CAMERA_PROBE=1 .venv/bin/python -m uvicorn backend.api.app:app --host 127.0.0.1 --port 8000
+# website, in a second terminal
+npm --prefix frontend/my-app run dev -- --host 127.0.0.1 --port 5173
+```
+
+Windows PowerShell:
 
 ```powershell
 python -m venv .venv
 .\.venv\Scripts\Activate.ps1
-```
-
-*(If PowerShell blocks `Activate.ps1`, run `Set-ExecutionPolicy -ExecutionPolicy RemoteSigned -Scope CurrentUser` once first.)*
-
-### 2. Install CUDA-Enabled PyTorch & Dependencies
-
-Install the CUDA 12.x PyTorch build first so `pip` does not pull CPU-only wheels, then install the remaining dependencies:
-
-```powershell
 pip install torch torchvision --index-url https://download.pytorch.org/whl/cu124
 pip install -r requirements.txt
-```
 
-### 3. Verify Installation
-
-```powershell
-# Validate config & environment
 python run_eval.py --config shared/configs/config.yaml --dry-run
-
-# Run FastAPI backend
-uvicorn backend.api.app:app --host 0.0.0.0 --port 8000 --reload
-
-# Run unit tests
 pytest -v
+uvicorn backend.api.app:app --host 127.0.0.1 --port 8000
 ```
 
----
+Open http://127.0.0.1:5173. Choose **Demo** to see the five-camera station, or **Login** (`admin@gmail.com` / `admin` for admin, or any other Gmail address and password for a user), then answer the questions to connect a camera. A video file path works as a camera source.
 
-## Docker (Single-Command Build & Run)
-
-The [Dockerfile](Dockerfile) uses `pytorch/pytorch:2.6.0-cuda12.4-cudnn9-runtime` and packs all dependencies from [requirements.txt](requirements.txt).
+### Docker
 
 ```powershell
-# Build the image with a single command
 docker build -t cctv-fire-vision:phase1 .
-
-# Run config validation (GPU)
-docker run --rm --gpus all cctv-fire-vision:phase1
-
-# Run unit tests inside the container
-docker run --rm cctv-fire-vision:phase1 pytest -v
-
-# Or build and run with Docker Compose
 docker compose up --build
 ```
 
+The Docker setup has not been built or run since the model was moved to `models/best.pt`; `docker-compose.yml` mounts it, but that is untested.
+
+### Evaluating on video
+
+```bash
+.venv/bin/python scripts/eval_videos.py --help
+```
+
+It scores the detector plus the gate (and the glare check, unless `--no-smoke-motion`) on labelled clips, and `--cooldowns` compares alert hold times. To regenerate the demo timeline: `scripts/make_demo_timeline.py`.
+
 ---
 
-## Latency Definitions & Hardware Notes
+## Reserved for later
 
-- **Inference Latency** (`< 80 ms / window` target): Compute time to process one 8-frame sliding window through the pipeline on a local RTX GPU.
-- **Detection Delay / TTD** (`3–6 s` target): Elapsed wall-clock video time from initial smoke emergence to the first confirmed alert.
-- **6 GB VRAM Note (e.g., RTX 4050 Laptop)**: `640×640` training and inference fit within 6 GB VRAM. If scaling to `960`/`1280 px`, keep the spatial backbone frozen, use batch size `1–2` with gradient accumulation, and cache `P3`/`P4` features before training the ConvLSTM.
-
----
-
-## Phase 1 vs. Phase 2 Handoff Contracts
-
-Phase 1 delivers the deterministic detection engine, evaluation harness, and verified Phase 2 interface stubs:
-
-| Contract | Location | Phase 1 Behavior | Phase 2 Target |
+| Contract | Location | Behaviour now | Later |
 | :--- | :--- | :--- | :--- |
-| `AlertState.UNCERTAIN` | [backend/decision/state.py](backend/decision/state.py) | Reserved enum value (never triggers alerts) | Epistemic variance ($\sigma^2$) routing |
-| `gate(..., sigma=None)` | [backend/decision/persistence_gate.py](backend/decision/persistence_gate.py) | Accepts `sigma` and ignores it | Adaptive uncertainty-aware gating |
-| `calibrate(logits, temperature=None)` | [backend/decision/persistence_gate.py](backend/decision/persistence_gate.py) | Identity pass-through | Post-hoc temperature scaling |
-| `compute_ece` / `plot_reliability_diagram` | [model/eval/metrics.py](model/eval/metrics.py) | No-op stubs | Calibration error & reliability plots |
-| `export_onnx(model, path)` | [model/deploy/export.py](model/deploy/export.py) | Raises `NotImplementedError` | ONNX FP16 / TensorRT deployment |
-| `AlertState.UNCERTAIN` | [backend/decision/state.py](backend/decision/state.py) | Reserved enum value (never triggers alerts) | Epistemic variance ($\sigma^2$) routing |
-| `gate(..., sigma=None)` | [backend/decision/persistence_gate.py](backend/decision/persistence_gate.py) | Accepts `sigma` and ignores it | Adaptive uncertainty-aware gating |
-| `calibrate(logits, temperature=None)` | [backend/decision/persistence_gate.py](backend/decision/persistence_gate.py) | Identity pass-through | Post-hoc temperature scaling |
-| `compute_ece` / `plot_reliability_diagram` | [model/eval/metrics.py](model/eval/metrics.py) | No-op stubs | Calibration error & reliability plots |
-| `export_onnx(model, path)` | [model/deploy/export.py](model/deploy/export.py) | Raises `NotImplementedError` | ONNX FP16 / TensorRT deployment |
+| `AlertState.UNCERTAIN` | [backend/decision/state.py](backend/decision/state.py) | Reserved value, never raises an alert | Uncertainty-aware routing |
+| `gate(..., sigma=None)` | [backend/decision/persistence_gate.py](backend/decision/persistence_gate.py) | Accepts `sigma` and ignores it | Uncertainty-aware gating |
+| `calibrate(logits, temperature=None)` | [backend/decision/persistence_gate.py](backend/decision/persistence_gate.py) | Identity pass-through | Temperature scaling |
+| `compute_ece` / `plot_reliability_diagram` | [model/eval/metrics.py](model/eval/metrics.py) | No-op stubs | Calibration error and reliability plots |
+| `export_onnx(model, path)` | [model/deploy/export.py](model/deploy/export.py) | Raises `NotImplementedError` | ONNX and TensorRT export |

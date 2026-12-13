@@ -4,12 +4,17 @@ import tempfile
 import unittest
 from pathlib import Path
 
+import numpy as np
+
+from backend.decision.smoke_motion import SmokeMotionCheck
 from model.eval.video_eval import (
     FrameDetections,
     VideoLabel,
+    drop_static_smoke,
     load_labels,
     score_video,
     summarise,
+    sweep_cooldowns,
 )
 
 GATE_CFG = {"fire_threshold": 0.55, "smoke_threshold": 0.50, "cooldown_frames": 1}
@@ -65,6 +70,51 @@ class TestVideoEval(unittest.TestCase):
                               "gate_fixed", GATE_CFG)
         group = summarise([outcome])["by_place"]["kitchen"]
         self.assertEqual((group["videos"], group["false_alarms"]), (0, 1))
+
+    def test_longer_hold_joins_a_flickering_event_into_one_alert(self) -> None:
+        """Fire disappears for three frames mid-event: a short hold splits it, a long one bridges it."""
+        video = VideoLabel("a.mp4", "fire")
+        frames = frames_with_fire({5, 6, 7, 12, 13, 14})
+        sweep = sweep_cooldowns([(video, frames, 10.0)], GATE_CFG, [1, 4], methods=("gate_fixed",))
+        short = sweep[1]["gate_fixed"]["alerts_per_detected_video"]
+        long = sweep[4]["gate_fixed"]["alerts_per_detected_video"]
+        self.assertEqual((short, long), (2.0, 1.0))
+        # The hold time must not change whether the fire is detected at all.
+        self.assertEqual(sweep[1]["gate_fixed"]["per_class"], sweep[4]["gate_fixed"]["per_class"])
+
+    def test_alert_count_is_none_when_nothing_was_detected(self) -> None:
+        video = VideoLabel("a.mp4", "fire")
+        summary = summarise([score_video(video, frames_with_fire(set()), 10.0,
+                                         "gate_fixed", GATE_CFG)])
+        self.assertIsNone(summary["alerts_per_detected_video"])
+
+    def _run_filter(self, check, changing: bool, conf: float) -> tuple:
+        """Feed 5 frames (0.5 s apart) and return the boxes kept on the last one.
+
+        Args:
+            check: ``SmokeMotionCheck`` or None.
+            changing: If True the pixels inside the box alternate between dark and
+                bright every frame; otherwise the whole frame never changes.
+            conf: Confidence of the single smoke box.
+        """
+        box = (40.0, 40.0, 100.0, 100.0, conf)
+        kept: tuple = ()
+        for i in range(5):
+            image = np.full((160, 160, 3), 128, dtype=np.uint8)  # (H, W, BGR)
+            if changing:
+                image[40:100, 40:100] = 40 if i % 2 else 220
+            kept = drop_static_smoke(check, image, i * 0.5, [box])
+        return kept
+
+    def test_static_borderline_smoke_is_dropped_but_moving_or_confident_is_kept(self) -> None:
+        cfg = {"lookback_s": 1.5, "min_changed": 0.08, "noise_floor": 6.0, "high_conf_bypass": 0.55}
+        self.assertEqual(self._run_filter(SmokeMotionCheck.from_config(cfg), False, 0.40), ())
+        self.assertEqual(len(self._run_filter(SmokeMotionCheck.from_config(cfg), True, 0.40)), 1)
+        self.assertEqual(len(self._run_filter(SmokeMotionCheck.from_config(cfg), False, 0.80)), 1)
+
+    def test_filter_off_keeps_every_box(self) -> None:
+        self.assertEqual(len(self._run_filter(None, False, 0.40)), 1)
+        self.assertIsNone(SmokeMotionCheck.from_config({"enabled": False}))
 
     def test_load_labels_rejects_an_unknown_label(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:

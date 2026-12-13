@@ -21,12 +21,15 @@ import cv2
 import yaml
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))  # allow "from model..."
+from backend.decision.smoke_motion import SmokeMotionCheck  # noqa: E402
 from model.eval.video_eval import (  # noqa: E402
     METHODS,
     FrameDetections,
+    drop_static_smoke,
     load_labels,
     score_video,
     summarise,
+    sweep_cooldowns,
 )
 
 
@@ -41,6 +44,16 @@ def parse_args() -> argparse.Namespace:
     p.add_argument("--device", default=None)
     p.add_argument("--out", default="outputs/video_eval.json")
     p.add_argument(
+        "--cooldowns",
+        default=None,
+        help="comma-separated alert hold times in frames to compare, e.g. 4,10,20,40",
+    )
+    p.add_argument(
+        "--no-smoke-motion",
+        action="store_true",
+        help="score raw detector output, without the live static-glare filter",
+    )
+    p.add_argument(
         "--publish",
         action="store_true",
         help="also write outputs/eval_summary.json for the dashboard",
@@ -51,6 +64,7 @@ def parse_args() -> argparse.Namespace:
 def detect_video(
     model: Any, path: Path, sample_fps: float, conf: float, image_size: int,
     device: Optional[str],
+    smoke_motion: Optional[SmokeMotionCheck] = None,
 ) -> Tuple[List[FrameDetections], float, float]:
     """Run the detector on frames sampled from one video.
 
@@ -61,6 +75,8 @@ def detect_video(
         conf: Minimum detection confidence.
         image_size: Detector input size.
         device: Torch device, or None for the default.
+        smoke_motion: Fresh per-video static-glare filter, as in the live
+            camera pipeline, or None to score raw detector output.
 
     Time comes from the container timestamp of each frame, not from counting
     decoded frames: some AVI files lose frames on decode (MIVIA video 22 decodes
@@ -100,9 +116,8 @@ def detect_video(
                 name = str(result.names[int(box.cls)]).lower()
                 if name in boxes:
                     boxes[name].append((*box.xyxy[0].tolist(), float(box.conf)))
-            frames.append(
-                FrameDetections(now, tuple(boxes["fire"]), tuple(boxes["smoke"]))
-            )
+            smoke = drop_static_smoke(smoke_motion, image, now, boxes["smoke"])
+            frames.append(FrameDetections(now, tuple(boxes["fire"]), smoke))
         index += 1
     cap.release()
     if not frames:
@@ -141,12 +156,63 @@ def format_report(summaries: dict) -> str:
             f"  video-level precision {number(s['precision'])}"
             f"  recall {number(s['recall'])}  F1 {number(s['f1'])}"
         )
+        lines.append(
+            f"  alerts per detected video: {number(s['alerts_per_detected_video'])}"
+            " (1.00 means one alert per event)"
+        )
         for title, key in (("condition", "by_condition"), ("place", "by_place")):
             for name, g in sorted(s[key].items()):
                 lines.append(
                     f"  {title} {name}: detected {g['detected']}/{g['videos']},"
                     f" {g['false_alarms']} false alarms in {g['negative_hours']:.2f} h"
                 )
+    return "\n".join(lines)
+
+
+def parse_cooldowns(text: str) -> List[int]:
+    """Turn ``"4,10,20"`` into ``[4, 10, 20]``.
+
+    Args:
+        text: Comma-separated hold times in frames.
+
+    Returns:
+        The hold times as ints.
+
+    Raises:
+        SystemExit: If a value is not a non-negative whole number.
+    """
+    try:
+        values = [int(part) for part in text.split(",") if part.strip()]
+    except ValueError:
+        sys.exit(f"--cooldowns needs whole numbers like 4,10,20, got: {text}")
+    if not values or min(values) < 0:
+        sys.exit(f"--cooldowns needs non-negative whole numbers, got: {text}")
+    return values
+
+
+def format_sweep(sweep: dict) -> str:
+    """Turn hold-time sweep results into one compact table.
+
+    Args:
+        sweep: Output of ``sweep_cooldowns``.
+
+    Returns:
+        A plain text table with one row per hold time and rule.
+    """
+    lines = [
+        "\nhold-time sweep (frames after the last confirmed hit)",
+        f"{'hold':>5} {'rule':<11} {'fire':>6} {'smoke':>6} {'false alarms/h':>15} {'alerts per detected video':>26}",
+    ]
+    for cooldown, by_method in sweep.items():
+        for method, s in by_method.items():
+            fire, smoke = s["per_class"]["fire"], s["per_class"]["smoke"]
+            fah = "n/a" if s["fah_per_hour"] is None else f"{s['fah_per_hour']:.1f}"
+            apd = s["alerts_per_detected_video"]
+            lines.append(
+                f"{cooldown:>5} {method:<11} {fire['detected']:>2}/{fire['videos']:<3}"
+                f" {smoke['detected']:>2}/{smoke['videos']:<3} {fah:>15}"
+                f" {'n/a' if apd is None else f'{apd:.2f}':>26}"
+            )
     return "\n".join(lines)
 
 
@@ -159,6 +225,9 @@ def main() -> None:
     image_size = args.img_size or int(data_cfg.get("image_size", [640, 640])[0])
     conf = float(cfg.get("spatial_detector", {}).get("conf_threshold", 0.25))
     gate_cfg = cfg.get("decision_gate", {})
+    motion_cfg = cfg.get("physics", {}).get("smoke_motion", {})
+    use_motion = not args.no_smoke_motion
+    print(f"static-smoke filter: {'on' if use_motion else 'off'}", flush=True)
 
     labels = load_labels(Path(args.labels))
     # Check every file first, so a typo does not surface halfway through a long run.
@@ -170,13 +239,17 @@ def main() -> None:
 
     model = YOLO(args.model)
     outcomes = {method: [] for method in METHODS}
+    kept = []  # (label, detections, duration) so the hold-time sweep needs no second pass
     frame_count, spent = 0, 0.0
     for number, video in enumerate(labels, start=1):
         print(f"[{number}/{len(labels)}] {video.file}", flush=True)
         frames, duration, seconds = detect_video(
-            model, Path(args.videos) / video.file, sample_fps, conf, image_size, args.device
+            model, Path(args.videos) / video.file, sample_fps, conf, image_size, args.device,
+            # A new check per video: frame history must not carry over between clips.
+            SmokeMotionCheck.from_config(motion_cfg) if use_motion else None,
         )
         frame_count, spent = frame_count + len(frames), spent + seconds
+        kept.append((video, frames, duration))
         for method in METHODS:
             outcomes[method].append(score_video(video, frames, duration, method, gate_cfg))
 
@@ -184,6 +257,8 @@ def main() -> None:
     latency_ms = 1000.0 * spent / frame_count
     print(format_report(summaries))
     print(f"\ndetector time per frame: {latency_ms:.1f} ms (image size {image_size})")
+    if args.cooldowns:
+        print(format_sweep(sweep_cooldowns(kept, gate_cfg, parse_cooldowns(args.cooldowns))))
 
     out = Path(args.out)
     out.parent.mkdir(parents=True, exist_ok=True)
@@ -193,6 +268,7 @@ def main() -> None:
                 "model": args.model,
                 "image_size": image_size,
                 "sample_fps": sample_fps,
+                "smoke_motion_filter": use_motion,
                 "latency_ms": latency_ms,
                 "summaries": summaries,
                 "videos": {m: [asdict(o) for o in r] for m, r in outcomes.items()},

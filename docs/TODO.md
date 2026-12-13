@@ -1,10 +1,35 @@
 # Fire and smoke detection: to-do list
 
-As of 12 Dec 2026
+As of 13 Dec 2026
 
 The trained detector and basic alert logic exist, but spatial attention, temporal learning and evaluation are still to be built. This list covers the first version of the problem statement: *A Spatiotemporal Attention-Based Deep Learning Framework for Early Fire and Smoke Detection with False Alarm Reduction in Video Surveillance*.
 
-Dashboard and UI work is left out. Uncertainty estimation and calibration belong to the revised version, so they are left out too.
+Uncertainty estimation and calibration belong to the revised version, so they are left out. The dashboard and website were added in the new strategy below (13 December).
+
+## New strategy (13 December): staged alerts, per-place settings, website
+
+The product is now built around these rules (all in the working tree, nothing committed yet):
+
+- **Stages instead of six classes.** The model still says no event, smoke or fire. A `SeverityTracker` after the persistence gate gives a stage: Stage 1 when fire or smoke is confirmed, and one stage up each time the detection stays clearly bigger (smoke turning into fire is one step up). Maximum 3 stages (`severity.max_stage`). Every step up sends a phone alert. Stage size comes from the detection box, which is a heuristic with no ground truth; it is not a measured severity.
+- **Questions before a camera is connected.** Place, indoors or outdoors, whether flame or smoke is part of normal work, and how sensitive detection should be. `backend/decision/location_profile.py` turns the answers into the observation window, the thresholds and the stage at which a phone alarm is first sent (stage 1, or stage 2 where flame or smoke is routine, such as an outdoor parking area or a guard post).
+- **Places are grouped using Indian fire data.** Homes carry most recorded fires (4,028 of 7,566 in 2022, 53%; 3,585 of 5,971 in 2024, 60%), then cooking (23.6% of fire deaths in 2024), electrical faults, factories and storage, and commercial buildings (3 to 5%). India has no national figure for outdoor fires or schools, and the app says so. Every source, what it says and how far to trust it is in [RESEARCH_SOURCES.md](RESEARCH_SOURCES.md); all were used from search summaries, not read in full, and the NCRB table still needs opening. How the camera behaves per group is our own reasoning and is unvalidated.
+- **Learns its surroundings first.** When a camera connects it spends `scene_baseline.learning_sec` (20 s) learning. Still, smoke-like spots seen then are remembered and ignored afterwards (`backend/decision/scene_baseline.py`). Only smoke is learned; fire never is, and smoke that moves or grows is never ignored, so a fire during learning still alarms (checked with the fire demo clip). An admin can restart learning with **Learn again** (`POST /api/v1/streams/{id}/relearn`); do not do it with smoke in view.
+- **Detection is never switched off.** Thresholds stay between 0.35 and 0.70, the window is at least 3 frames, and a fire that keeps growing always reaches an alarm.
+- **Website.** Nine public pages on a white theme (`SiteLayout.tsx`, `Home.tsx`, `InfoPages.tsx`: Home, How it works, Solutions, Demo, About, Contact, Privacy, Terms, Login; the Contact form sends nothing); a five-camera demo of recorded clips (`Demo.tsx`); a demo login (`admin@gmail.com` / `admin` is admin with full access; any other Gmail address and password is a user who can only watch, view incidents and add devices); after sign-in the camera setup dialog opens, and the sidebar "Add device" (+) button adds more cameras.
+
+Checked so far: 49 tests pass, the frontend builds, and in a browser a fire clip connected as an outdoor parking camera reached Stage 1 without raising the dashboard alarm, which is the intended behaviour for that place. The demo timeline was reproduced exactly by `scripts/make_demo_timeline.py`.
+
+Still to do for this strategy:
+
+- [ ] **Finish the India research.** Open NCRB ADSI Table 1.11 (2022 to 2024), find an Indian source for outdoor fires and schools, and find real private-camera counts by sector. List in `docs/RESEARCH_SOURCES.md` section 5.
+- [ ] **Validate scene learning.** `scene_baseline` (20 s of learning, then still smoke-like spots are ignored) is tested only with a stand-in detector, on a clean clip and on one fire clip; no real footage of a wall being mistaken for smoke was available, so the first real test is your own camera. Check that it does not learn lingering smoke as background, and tune `learning_sec`, `min_seen_ratio` and `max_growth`. The offline evaluation (`model/eval/video_eval.py`) does not model it yet.
+- [ ] **Validate the presets.** Every value in `location_profiles` (window seconds, thresholds, growth factor, notify stage per place) is an unvalidated starting point. Test each place type on matching video, including negatives (parking exhaust, an outdoor bonfire, cooking, welding) and measure missed fires and false alarms per hour for each, then change the values.
+- [ ] **Validate the stage rule.** Check that "box area stays 1.3 to 1.5 times bigger (depending on the preset) for a set time" tracks real growth, and that stage never falls for a fire that is still burning. Needs clips with a labelled growth.
+- [ ] Replace the demo fire clip: `cam-fire.mp4` is an outdoor forest fire with a third-party "UltimateChase.com" watermark, and the MIVIA licence is not confirmed. Use a clip we may publish. CAM-04 and CAM-05 now play later, cropped segments of the same two MIVIA lab recordings as CAM-01 and CAM-02 (real detector: nothing found); replace them with footage of other rooms when available.
+- [ ] Test the phone alert end to end: each stage rise calls the webhook, but it has only been checked up to the alert event.
+- [ ] Per-camera settings: the Settings tab and `PATCH /api/v1/config` still change every camera at once and have no login.
+- [ ] Real sign-in. The demo login is a placeholder and must not be used for anything real.
+- [ ] Fix the existing lint error `react-hooks/purity` at `App.tsx` (`useRef(Date.now())`); it was in the code before this work.
 
 ## Where we stopped (12 December)
 
@@ -27,20 +52,47 @@ Steps 1–3 are merged. Step 4 (measure what we have) is mostly done; the B200 r
 - Do not quote: "0 false alarms" on set 1 (only 4 minutes of negatives, range 0 to 58 per hour), and the Krishna set `labels_KJ.csv` (the same 31 MIVIA videos renamed, so its 17 "look-alike" clips are mostly real smoke).
 - Caveats: only 14.8 minutes of negatives, public clips, not our cameras. Time to detection is not measured because no clip has an onset time.
 
-Next:
+### Resume here (written the evening of 12 December)
 
-- [ ] Record 30–60 minutes with no fire or smoke (kitchen, office, reflections, shiny furniture), noting place and day, evening or night, to firm up the false alarm rate
-- [ ] Mark onset times for the UniDataPro clips and MIVIA, then measure time to detection
-- [ ] Decide on the auto thresholds (24 per hour against 4 for the fixed gate; needs more negatives)
+Hold an alert longer: the tool is written but the value is not chosen. `scripts/eval_videos.py --cooldowns 4,8,12,20,30` runs the detector once and re-scores the same detections at each hold time, printing detections, false alarms per hour and alerts per detected video (1.00 means one alert per event). `video_eval.py` gained `alert_count` and `sweep_cooldowns`; 28 tests pass. It is not committed or on GitHub yet. The 44 alerts across the 15 smoke clips (single frame: 316) show one event is being split into many.
+
+Where things are on the B200 (no access for a while):
+
+- `~/cctv-fix` is a clean clone of the fork's `main` (0fd49fe) with the timing fix. Pull before using: `git pull --ff-only`. The sweep needs the commit that adds `--cooldowns`.
+- Model: `/home/labuser-AI-12/cctv-fire-vision/models/best.pt` (md5 `c326c12beb4c291d0d374b4697b52546`). Use only its path; that repo has an unfinished merge.
+- Set 1 videos: `~/data/raw/staging/converted_mp4/mivia_fire_01.mp4` to `_31.mp4`. Set 2 videos: `~/data/raw/staging/mivia_smoke_fire_raw` and `mivia_smoke_smoke_raw`, each with `pos/` and `neg/` (`.avi`). UniDataPro: `~/data/raw/unidpro` (12 clips; the licence says do not share or commit them).
+- Labels exist only on the B200, in `~/cctv-fix/mivia/`: `labels_mivia.csv` (set 1, with 21 and 24 as smoke) and `labels_m2.csv` (set 2: `pos` by folder, `neg` as normal). Rebuild them from the notes above if lost. The pos folders are labelled fire for `mivia_smoke_fire_raw` and smoke for `mivia_smoke_smoke_raw` by folder name only; that is unverified, though detection counts do not depend on it.
+- Old results are in `~/cctv-fix/outputs/` (`video_eval_v2.json`, `video_eval_m2.json`, `low_set1.json`, `low_set2.json`). They can be regenerated in minutes.
+- Do not use `~/data/raw/video/labels_KJ.csv`: it is the same 31 MIVIA videos renamed.
+
+First thing back on the B200 (after the sweep code is merged):
+
+- [ ] `git pull --ff-only` in `~/cctv-fix`, then run both sets with `--cooldowns 4,8,12,20,30` (model, videos and labels as above) and pick the hold time that gives one alert per event without raising false alarms or losing detections
+- [ ] Set that value as `cooldown_frames` in `shared/configs/config.yaml` and rerun both sets to confirm
 - [ ] Test on FASDD
-- [ ] Hold an alert longer: one ongoing smoke event raised 10 alerts
-- [x] Fix timing in `eval_videos.py` for AVI files with dropped frames (now uses container timestamps; video 22 reads as 900.8 s)
 
-Files: MIVIA originals are in `~/Downloads/mivia_check` on Meet's Mac. On the B200 use `~/cctv-eval`, not `~/cctv-fire-vision` (unfinished merge).
+Needs no GPU, can be done on the Mac or by hand:
+
+- [ ] Commit the sweep code, open the PR into Krishna's `Meet`, and ask him to merge PR #32 first (use a merge commit, not squash)
+- [x] Add Krishna's `SmokeMotionCheck` to the eval: `eval_videos.py` now applies it by default (`--no-smoke-motion` turns it off) and records `smoke_motion_filter` in the output JSON. Not yet run on real videos, so the earlier false alarm figures still describe the detector plus the gate only. **On the B200:** rerun both sets with and without the flag and compare.
+- [ ] Mark onset times for the 12 UniDataPro clips (preview sheets are in `~/Downloads/archive` on the Mac) and for the MIVIA clips, so time to detection can be measured
+- [ ] Record 30–60 minutes with no fire or smoke (kitchen, office, reflections, shiny furniture) on a phone, noting place and day, evening or night
+- [ ] Decide on the auto thresholds (24 false alarms per hour against 4 for the fixed gate; needs more negatives first)
+- [ ] Find where to download FASDD and plan the label conversion
+- [ ] Review the unused frontend stashes (`stash@{0}`, `stash@{2}`) and the `feat/console-wayfind-ui` branch, then delete what is not needed
+- [ ] Delete the merged `eval-command` branch on the fork
+
+Done:
+
+- [x] Fix timing in `eval_videos.py` for AVI files with dropped frames (now uses container timestamps; video 22 reads as 900.8 s)
+- [x] Check the labels of MIVIA 21, 24 and 31 by eye
+- [x] Measure false alarms on 14.8 minutes of true negatives (set 2)
+
+Files: MIVIA originals (set 1) are in `~/Downloads/mivia_check` on Meet's Mac.
 
 ## Already done, and whether it is correct
 
-All 17 project tests pass, but several parts behave wrongly in ways the tests don't check. Checked against commit `d40293e`.
+The table below is the audit of commit `d40293e`, kept for the record; several rows have since been fixed (see the ticked items in the next section, and the "New strategy" section above). 49 tests pass now, but several parts still behave wrongly in ways the tests don't check.
 
 | Part | Verdict | What was found |
 | --- | --- | --- |
@@ -174,16 +226,16 @@ The lack of labelled video is the largest risk: still images can't train the tem
 
 ### Setup questions for each camera
 
-- [ ] At setup, ask the place type (any, with "Other"), whether flame, steam or smoke are normal there, and how serious a fire would be
-- [ ] Map each place type to a behaviour (the figures must come from testing, not guesses):
+- [x] At setup, ask the place type (any, with "Other"), whether flame or smoke is normal there, and how sensitive detection should be (built in `SetupDialog.tsx`; "how serious a fire would be" was replaced by the sensitivity question; steam is not asked separately)
+- [x] Map each place type to a behaviour (built as `location_profiles` in `config.yaml`; **the figures are guesses, not test results, and still need testing**):
   - Balanced: home rooms, schools, offices, shops, and anything unanswered
   - Tolerant of normal cooking or work: kitchens, canteens, welding workshops, parking; still alert on growth or spread
   - Sensitive to small, distant smoke: warehouses, factory halls, atriums
   - Most sensitive: server, data and electrical rooms, fuel and chemical stores
   - Outdoor: wait longer because of sunlight, fog and dust
-- [ ] No setting may switch detection off; warn that higher sensitivity means more false alarms
-- [ ] Keep settings per camera (the settings endpoint currently changes every camera at once)
-- [ ] State that the system supplements certified detectors and alarms and does not replace them
+- [x] No setting may switch detection off (clamped and tested); the dialog warns that high sensitivity means more false alarms
+- [ ] Keep settings per camera (the profile is per camera, but the Settings tab and `PATCH /api/v1/config` still change every camera at once)
+- [x] State that the system supplements certified detectors and alarms and does not replace them (homepage footer)
 
 ### Calibration to each camera's view
 
@@ -201,6 +253,23 @@ Further reading:
 - [FIgLib and SmokeyNet](https://arxiv.org/abs/2112.08598): image sequences for early wildfire smoke, with a public set of nearly 25,000 images from fixed cameras.
 - [Attention-based spatio-temporal fire and smoke detection](https://arxiv.org/abs/2610.20141): staged design where each part reduces the previous part's errors. Only the summary was read, and it gives no figures.
 - [FASDD paper](https://essd.copernicus.org/preprints/essd-2023-73/essd-2023-73.pdf): notes that flame is confused with lights and sun, and smoke with clouds and waterfalls.
+
+## Progress against the order of work (13 December 2026)
+
+| # | Step | Status | What is left |
+| --- | --- | --- | --- |
+| 1 | Class numbers, shared model, API loads it | **Done** (merged) | |
+| 2 | Collect and label video | **Partial** | Only public clips (MIVIA, D-Fire). No Indian or own-site footage. |
+| 3 | Evaluation command, gate vs single frame | **Done** (merged) | |
+| 4 | Spatial attention and ConvLSTM training | **Not started** (stubs) | Needs the B200 and labelled data from step 2. Biggest missing piece. |
+| 5 | Motion and consistency checks | **Partial** | Still-smoke filter built and live. Optical flow is a stub. |
+| 6 | Setup questions and per-camera calibration | **Partial** | Questions built; places grouped with Indian data. Scene learning built (20 s, then still look-alikes ignored) but not tried on a real wall. No screen to approve what was learned; settings still global. |
+| 7 | Comparison, condition, place, cross-dataset, speed tests | **Partial** | D-Fire and MIVIA tests and speed (17.5 ms) done. Fog, rain, night, per-place and cross-dataset tests not done. |
+| 8 | Harden against camera and notification failures | **Partial** | Phone alert not tested end to end; no per-camera auth. |
+
+Done since the last update: 5-camera demo filled, white nine-page site, place groups rebuilt from Indian fire data, scene learning with a Learn again button, 72 tests passing, research sources written up in [RESEARCH_SOURCES.md](RESEARCH_SOURCES.md).
+
+Next, in order: (1) try scene learning on a real wall; (2) open NCRB Table 1.11 and replace summary figures with exact ones; (3) collect Indian footage; (4) only then plan step 4.
 
 ## Order of work
 

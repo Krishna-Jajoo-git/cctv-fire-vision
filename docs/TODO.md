@@ -1,27 +1,40 @@
 # Fire and smoke detection: to-do list
 
-As of 11 Dec 2026
+As of 12 Dec 2026
 
 The trained detector and basic alert logic exist, but spatial attention, temporal learning and evaluation are still to be built. This list covers the first version of the problem statement: *A Spatiotemporal Attention-Based Deep Learning Framework for Early Fire and Smoke Detection with False Alarm Reduction in Video Surveillance*.
 
 Dashboard and UI work is left out. Uncertainty estimation and calibration belong to the revised version, so they are left out too.
 
-## Where we stopped (11 December)
+## Where we stopped (12 December)
 
-Steps 1–3 are merged. Step 4 (measure what we have) is in progress.
+Steps 1–3 are merged. Step 4 (measure what we have) is mostly done; the B200 runs are finished.
 
-- D-Fire test of `models/best.pt`: smoke recall 0.79, fire recall 0.66. It beat `dfire_finetune` and `simuletic_finetune_v1`.
-- MIVIA (31 videos): fire detected in 11 of 14. Videos 15–31 are "no fire" but many contain real smoke, so the earlier figure of about 42 false alarms per hour is wrong and must not be quoted.
-- Seen to contain smoke: 15–20, 22, 23, 25–29 (11 of these 13 raised an alert). Not confirmed: 21, 24, 31. Video 30 (office) has none.
-- False alarm rate: not measured yet.
+- D-Fire test of `models/best.pt`: smoke recall 0.79, fire recall 0.66. It beat `dfire_finetune` and `simuletic_finetune_v1`. The checkpoint was trained only on D-Fire (21,527 images, standard split), so MIVIA is a fair test.
+- Labels checked by eye: MIVIA 21 and 24 contain smoke, 31 is a normal office scene (red bag, no smoke). Only 30 and 31 are true negatives in the first set.
+- Set 1, MIVIA 31 videos (timing fixed, 14 fire, 15 smoke, 0.06 h of negatives): fire 11 of 14 under every rule; smoke 13 of 15 single frame, 11 of 15 fixed gate, 12 of 15 auto gate.
+- Why clips were missed: 06 (fire peaks at 0.51, threshold 0.55) and 29 (smoke peaks at 0.44, threshold 0.50) fall just under the thresholds. 13 is weak (0.34 in 2 frames), 02 is 4 s with nothing, 24 is invisible to the model (0.00, bright backlit corridor).
+- Set 2, MIVIA pos/neg folders (11 fire, 13 smoke, 25 negatives = 14.8 min = 0.25 h), thresholds 0.55 fire / 0.50 smoke:
+
+  | Rule | Fire | Smoke | False alarms per hour (95% CI) | Precision | Recall |
+  | --- | --- | --- | --- | --- | --- |
+  | Single frame | 11/11 | 11/13 | 77 (46–120) | 0.76 | 0.92 |
+  | Gate, fixed thresholds | 9/11 | 10/13 | 4 (0.05–23) | 0.95 | 0.79 |
+  | Gate, auto thresholds | 9/11 | 11/13 | 24 (9–53) | 0.80 | 0.83 |
+
+- Lower thresholds (0.45 fire / 0.40 smoke) were tried and are not worth it: they recover about one clip but raise false alarms (fixed gate 4 to 16 per hour, single frame 77 to 146 per hour). Keep 0.55 / 0.50.
+- Detector speed: 17.5 ms per frame at 640 px on the B200.
+- Do not quote: "0 false alarms" on set 1 (only 4 minutes of negatives, range 0 to 58 per hour), and the Krishna set `labels_KJ.csv` (the same 31 MIVIA videos renamed, so its 17 "look-alike" clips are mostly real smoke).
+- Caveats: only 14.8 minutes of negatives, public clips, not our cameras. Time to detection is not measured because no clip has an onset time.
 
 Next:
 
-- [ ] Record 30–60 minutes with no fire or smoke (kitchen, office, reflections, shiny furniture), noting place and day, evening or night
-- [ ] Check MIVIA 21, 24 and 31, mark when smoke starts, and rerun with corrected labels
+- [ ] Record 30–60 minutes with no fire or smoke (kitchen, office, reflections, shiny furniture), noting place and day, evening or night, to firm up the false alarm rate
+- [ ] Mark onset times for the UniDataPro clips and MIVIA, then measure time to detection
+- [ ] Decide on the auto thresholds (24 per hour against 4 for the fixed gate; needs more negatives)
 - [ ] Test on FASDD
 - [ ] Hold an alert longer: one ongoing smoke event raised 10 alerts
-- [ ] Fix timing in `eval_videos.py` for AVI files with dropped frames (video 22 reads as 308 s instead of 901 s)
+- [x] Fix timing in `eval_videos.py` for AVI files with dropped frames (now uses container timestamps; video 22 reads as 900.8 s)
 
 Files: MIVIA originals are in `~/Downloads/mivia_check` on Meet's Mac. On the B200 use `~/cctv-eval`, not `~/cctv-fire-vision` (unfinished merge).
 

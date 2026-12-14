@@ -161,6 +161,35 @@ class TestBackendAPI(unittest.TestCase):
         self.assertEqual(upd.status_code, 200)
         self.assertEqual(upd.json()["alarm_duration_sec"], 120)
 
+    def test_connect_with_onboarding_answers_sets_the_cameras_profile(self) -> None:
+        import cv2
+        import numpy as np
+
+        with tempfile.TemporaryDirectory() as tmp:
+            path = str(Path(tmp, "clip.mp4"))
+            writer = cv2.VideoWriter(path, cv2.VideoWriter_fourcc(*"mp4v"), 10.0, (64, 48))
+            for _ in range(20):
+                writer.write(np.full((48, 64, 3), 90, dtype=np.uint8))
+            writer.release()
+
+            answers = {"place": "parking", "environment": "outdoor", "routine": "none",
+                       "sensitivity": "normal"}
+            resp = self.client.post(
+                "/api/v1/streams/connect", json={"source": path, "answers": answers}
+            )
+            self.assertEqual(resp.status_code, 200)
+            info = resp.json()
+            self.assertEqual(info["profile"], "outdoor")
+            self.assertEqual(info["window_size"], 15)  # 7.5 s at 2 frames per second
+            self.assertEqual(info["stage"], 0)  # nothing detected yet
+            self.client.delete(f"/api/v1/streams/{info['stream_id']}")
+
+            bad = self.client.post(
+                "/api/v1/streams/connect",
+                json={"source": path, "answers": {**answers, "sensitivity": "extreme"}},
+            )
+            self.assertEqual(bad.status_code, 422)
+
     def test_candidate_sources_expansion(self) -> None:
         from backend.api.camera_worker import candidate_sources
 

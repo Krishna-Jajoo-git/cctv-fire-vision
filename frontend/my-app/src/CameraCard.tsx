@@ -6,12 +6,20 @@ export interface CameraView {
   source: string
   source_type: 'usb' | 'ip'
   status: 'LIVE' | 'OFFLINE'
+  stage: number
+  max_stage: number
+  profile: string | null
   confidence: number
   window_hits: number
   window_size: number
   effective_fire_threshold: number
   effective_smoke_threshold: number
   auto_threshold: boolean
+  /** True while the camera is still learning what its surroundings look like. */
+  learning: boolean
+  learning_remaining_sec: number
+  /** Still, smoke-like spots learned as background and now ignored. */
+  background_regions: number
   inference_latency_ms: number
   last_event: string | null
   video_url: string
@@ -23,7 +31,11 @@ interface CameraCardProps {
   state: 'NO_EVENT' | 'SMOKE' | 'FIRE' | 'UNCERTAIN'
   stale: boolean
   onResetGate: (streamId: string) => void
+  /** Make the camera learn its surroundings again. Admins only. */
+  onRelearn: (streamId: string) => void
   onDisconnect: (streamId: string) => void
+  /** Show Reset gate and Disconnect. Admins only; a regular user can only watch. */
+  canManage?: boolean
 }
 
 const STATE_LABEL = { NO_EVENT: 'Clear', SMOKE: 'Smoke', FIRE: 'Fire', UNCERTAIN: 'Uncertain' }
@@ -52,7 +64,7 @@ const MAX_RETRY_MS = 10000
  * One camera tile: live video, state, snapshot, fullscreen and camera actions.
  * Inputs: CameraCardProps. Returns: the card element.
  */
-export function CameraCard({ cam, apiBase, state, stale, onResetGate, onDisconnect }: CameraCardProps) {
+export function CameraCard({ cam, apiBase, state, stale, onResetGate, onRelearn, onDisconnect, canManage = false }: CameraCardProps) {
   const [attempt, setAttempt] = useState(0)
   const [videoFailed, setVideoFailed] = useState(false)
   const [notice, setNotice] = useState('')
@@ -119,9 +131,23 @@ export function CameraCard({ cam, apiBase, state, stale, onResetGate, onDisconne
             <span className={`px-2 py-0.5 rounded text-[11px] font-mono font-semibold ${STATE_BADGE[state]}`}>
               {STATE_LABEL[state]}
             </span>
+            {cam.stage > 0 && (
+              <span className="px-2 py-0.5 rounded text-[11px] font-mono font-semibold border border-critical text-critical">
+                Stage {cam.stage}/{cam.max_stage}
+              </span>
+            )}
+            {cam.learning && (
+              <span className="px-2 py-0.5 rounded text-[11px] font-mono font-semibold border border-dark-tertiary text-dark-tertiary">
+                Learning surroundings {Math.ceil(cam.learning_remaining_sec)}s
+              </span>
+            )}
           </div>
           <p className="font-mono text-[11px] text-dark-on-surface-variant break-all">
             {cam.stream_id}, {cam.source_type.toUpperCase()} {cam.source}
+            {cam.profile ? `, ${cam.profile} settings` : ''}
+            {!cam.learning && cam.background_regions > 0
+              ? `, ${cam.background_regions} still ${cam.background_regions === 1 ? 'area' : 'areas'} ignored as background`
+              : ''}
           </p>
         </div>
 
@@ -137,16 +163,23 @@ export function CameraCard({ cam, apiBase, state, stale, onResetGate, onDisconne
           <button type="button" onClick={reload} className={buttonClass}>
             Reload
           </button>
-          <button type="button" onClick={() => onResetGate(cam.stream_id)} className={buttonClass}>
-            Reset gate
-          </button>
-          <button
-            type="button"
-            onClick={() => onDisconnect(cam.stream_id)}
-            className="px-2.5 py-1.5 rounded border border-critical text-critical text-[12px] font-semibold hover:bg-critical/20"
-          >
-            Disconnect
-          </button>
+          {canManage && (
+            <>
+              <button type="button" onClick={() => onResetGate(cam.stream_id)} className={buttonClass}>
+                Reset gate
+              </button>
+              <button type="button" onClick={() => onRelearn(cam.stream_id)} className={buttonClass}>
+                Learn again
+              </button>
+              <button
+                type="button"
+                onClick={() => onDisconnect(cam.stream_id)}
+                className="px-2.5 py-1.5 rounded border border-critical text-critical text-[12px] font-semibold hover:bg-critical/20"
+              >
+                Disconnect
+              </button>
+            </>
+          )}
         </div>
       </div>
 

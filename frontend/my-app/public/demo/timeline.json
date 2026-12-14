@@ -1,0 +1,248 @@
+{
+ "note": "Real output of models/best.pt + PersistenceGate + SeverityTracker (standard/balanced settings) on MIVIA fire8.avi, sampled at 2 frames per second. Regenerate if the model or presets change.",
+ "clip": "cam-fire.mp4",
+ "profile": "balanced",
+ "duration_sec": 16,
+ "steps": [
+  {
+   "t": 0.0,
+   "stage": 0,
+   "notify": false,
+   "cls": null,
+   "conf": 0.68,
+   "alarm_due": false
+  },
+  {
+   "t": 0.5,
+   "stage": 0,
+   "notify": false,
+   "cls": null,
+   "conf": 0.71,
+   "alarm_due": false
+  },
+  {
+   "t": 1.1,
+   "stage": 1,
+   "notify": true,
+   "cls": "fire",
+   "conf": 0.76,
+   "alarm_due": true
+  },
+  {
+   "t": 1.6,
+   "stage": 1,
+   "notify": false,
+   "cls": "fire",
+   "conf": 0.73,
+   "alarm_due": true
+  },
+  {
+   "t": 2.1,
+   "stage": 1,
+   "notify": false,
+   "cls": "fire",
+   "conf": 0.69,
+   "alarm_due": true
+  },
+  {
+   "t": 2.7,
+   "stage": 1,
+   "notify": false,
+   "cls": "fire",
+   "conf": 0.75,
+   "alarm_due": true
+  },
+  {
+   "t": 3.2,
+   "stage": 1,
+   "notify": false,
+   "cls": "fire",
+   "conf": 0.67,
+   "alarm_due": true
+  },
+  {
+   "t": 3.7,
+   "stage": 1,
+   "notify": false,
+   "cls": "fire",
+   "conf": 0.72,
+   "alarm_due": true
+  },
+  {
+   "t": 4.3,
+   "stage": 1,
+   "notify": false,
+   "cls": "fire",
+   "conf": 0.75,
+   "alarm_due": true
+  },
+  {
+   "t": 4.8,
+   "stage": 2,
+   "notify": true,
+   "cls": "fire",
+   "conf": 0.72,
+   "alarm_due": true
+  },
+  {
+   "t": 5.3,
+   "stage": 2,
+   "notify": false,
+   "cls": "fire",
+   "conf": 0.77,
+   "alarm_due": true
+  },
+  {
+   "t": 5.9,
+   "stage": 2,
+   "notify": false,
+   "cls": "fire",
+   "conf": 0.78,
+   "alarm_due": true
+  },
+  {
+   "t": 6.4,
+   "stage": 2,
+   "notify": false,
+   "cls": "fire",
+   "conf": 0.77,
+   "alarm_due": true
+  },
+  {
+   "t": 6.9,
+   "stage": 2,
+   "notify": false,
+   "cls": "fire",
+   "conf": 0.77,
+   "alarm_due": true
+  },
+  {
+   "t": 7.5,
+   "stage": 2,
+   "notify": false,
+   "cls": "fire",
+   "conf": 0.77,
+   "alarm_due": true
+  },
+  {
+   "t": 8.0,
+   "stage": 2,
+   "notify": false,
+   "cls": "fire",
+   "conf": 0.77,
+   "alarm_due": true
+  },
+  {
+   "t": 8.5,
+   "stage": 2,
+   "notify": false,
+   "cls": "fire",
+   "conf": 0.75,
+   "alarm_due": true
+  },
+  {
+   "t": 9.1,
+   "stage": 2,
+   "notify": false,
+   "cls": "fire",
+   "conf": 0.78,
+   "alarm_due": true
+  },
+  {
+   "t": 9.6,
+   "stage": 2,
+   "notify": false,
+   "cls": "fire",
+   "conf": 0.79,
+   "alarm_due": true
+  },
+  {
+   "t": 10.1,
+   "stage": 2,
+   "notify": false,
+   "cls": "fire",
+   "conf": 0.81,
+   "alarm_due": true
+  },
+  {
+   "t": 10.7,
+   "stage": 2,
+   "notify": false,
+   "cls": "fire",
+   "conf": 0.8,
+   "alarm_due": true
+  },
+  {
+   "t": 11.2,
+   "stage": 2,
+   "notify": false,
+   "cls": "fire",
+   "conf": 0.79,
+   "alarm_due": true
+  },
+  {
+   "t": 11.7,
+   "stage": 2,
+   "notify": false,
+   "cls": "fire",
+   "conf": 0.79,
+   "alarm_due": true
+  },
+  {
+   "t": 12.3,
+   "stage": 2,
+   "notify": false,
+   "cls": "fire",
+   "conf": 0.81,
+   "alarm_due": true
+  },
+  {
+   "t": 12.8,
+   "stage": 2,
+   "notify": false,
+   "cls": "fire",
+   "conf": 0.78,
+   "alarm_due": true
+  },
+  {
+   "t": 13.3,
+   "stage": 2,
+   "notify": false,
+   "cls": "fire",
+   "conf": 0.77,
+   "alarm_due": true
+  },
+  {
+   "t": 13.9,
+   "stage": 2,
+   "notify": false,
+   "cls": "fire",
+   "conf": 0.77,
+   "alarm_due": true
+  },
+  {
+   "t": 14.4,
+   "stage": 2,
+   "notify": false,
+   "cls": "fire",
+   "conf": 0.75,
+   "alarm_due": true
+  },
+  {
+   "t": 14.9,
+   "stage": 2,
+   "notify": false,
+   "cls": "fire",
+   "conf": 0.8,
+   "alarm_due": true
+  },
+  {
+   "t": 15.5,
+   "stage": 2,
+   "notify": false,
+   "cls": "fire",
+   "conf": 0.79,
+   "alarm_due": true
+  }
+ ]
+}

@@ -5,6 +5,8 @@ described in the README (YOLO11s → attention → ConvLSTM → optical flow →
 
 ---
 
+> **Status (13 Dec 2026).** This is the target design. What exists today is one process on one machine: the FastAPI service reads cameras, runs the detector, gate and stage tracker, keeps the last 500 alerts in memory, and sends a webhook. There is no database, no stored snapshots or clips, no MQTT, and no roles. The model pipeline named below (attention, ConvLSTM, optical flow) is partly planned: the live pipeline is detector, N-of-M gate, glare filter and severity stage.
+
 ## 1. Edge vs cloud: process first, then send events
 
 **Rule: never stream continuous video to the cloud. Process at the edge, send events to the cloud.**
@@ -71,6 +73,7 @@ frames *before* the trigger, so the saved clip contains the emergence, not just 
   "camera_id": "cam03",
   "site_id": "plant-a",
   "type": "smoke",                  // fire | smoke | uncertain (log-only)
+  "stage": 2,                       // 1..3: raised each time the detection grows; a new alert is sent at each step
   "state": "active",               // active | acknowledged | resolved | false_alarm
   "confidence": 0.87,
   "started_at": "2026-12-06T14:30:12Z",
@@ -131,9 +134,10 @@ Two separate stores — do not mix training data with runtime data.
 Minimal schema:
 
 ```sql
-cameras(id, site_id, name, rtsp_url, location, roi_json, thresholds_json, status, created_at)
+cameras(id, site_id, name, rtsp_url, location, roi_json, thresholds_json, status, created_at,
+        answers_json)   -- onboarding answers: place, environment, routine, sensitivity (the profile is derived from them)
 
-events(id, camera_id, type, state, confidence, started_at, ended_at,
+events(id, camera_id, type, stage, state, confidence, started_at, ended_at,
        snapshot_url, clip_url, scores_json, model_version)
 
 detections(id, event_id, ts, class_name, confidence, bbox_json,
@@ -175,7 +179,7 @@ Build the MVP; everything else is later. (Streamlit is fastest for a demo; React
    **Mark false alarm** (with reason: steam/fog/glare/dust/other).
 3. **Event history** — filter by date, camera, type, state; open event detail.
 4. **Event detail** — clip playback, detection timeline, spatial/temporal/flow scores, gate history.
-5. **Camera management** — add/edit RTSP URL, name, location.
+5. **Camera management** — add/edit RTSP URL, name, location. **Built (add only):** the "Add device" dialog asks the place questions before connecting and stores them as the camera's profile; editing a connected camera's answers is not built.
 6. **ROI / zone drawing** — draw polygon(s) per camera to ignore sky, clouds, roads. This is the
    single highest-impact setting for false-alarm reduction.
 7. **Settings** — per-camera thresholds, alert channels (email/webhook/MQTT), retention days.

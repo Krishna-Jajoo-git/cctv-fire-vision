@@ -3,6 +3,8 @@
 **Project:** `cctv-fire-vision` (PyTorch 2.x + Ultralytics YOLO11s)  
 **Purpose:** Define exact model output shapes, backend API contracts, and frontend UI specifications so model training (Member 2), decision/eval ops (Member 3), and service/UI development can proceed in parallel without schema mismatches.
 
+> **Status note (13 Dec 2026).** Sections 1.1 and 1.2 describe the full planned pipeline (ConvLSTM, optical flow, physics fields). Today the live pipeline is detector, `PersistenceGate`, `SmokeMotionCheck` and `SeverityTracker`; the ConvLSTM and optical-flow rows are not built or not wired in, and the live camera workers do not produce the `physics` or `temporal_scores` fields (they appear only in the window-inference response schema). Sections 2.3a and 3.2 describe what the service and website do now.
+
 ---
 
 ## 1. Model & Pipeline Result Shapes (ML Engine Contract)
@@ -96,6 +98,29 @@ backend/
 | `GET /api/v1/alerts` | Query persisted `FIRE` / `SMOKE` alert events | Filter by `stream_id`, `state`, `start_ts`, `end_ts` |
 | `GET /api/v1/metrics/summary` | Return evaluation & runtime telemetry | `precision`, `recall`, `f1`, `ttd_sec`, `fah_per_hour`, `fah_ci_95`, `latency_ms` |
 | `POST /api/v1/streams/{stream_id}/reset` | Reset `PersistenceGate` state between videos | Calls `PersistenceGate.reset()` |
+| `POST /api/v1/streams/{stream_id}/relearn` | Make a camera learn its surroundings again (after it was moved) | Calls `SceneBaseline.reset()`; 404 if the camera is unknown or learning is off. Stream info carries `learning`, `learning_remaining_sec`, `background_regions`. |
+
+### 2.3a Connecting a camera with onboarding answers (live)
+
+`POST /api/v1/streams/connect` body:
+
+```json
+{
+  "source": "rtsp://user:pass@192.168.1.20:554/stream1",
+  "name": "Loading bay",
+  "answers": {
+    "place": "warehouse",
+    "environment": "indoor",
+    "routine": "none",
+    "sensitivity": "normal"
+  }
+}
+```
+
+- `source`: a USB index, RTSP or HTTP URL, or a video file path. `name` is optional.
+- `answers` is optional. `environment` is `indoor` or `outdoor`; `routine` (is flame or smoke part of normal work here) is `none`, `flame`, `smoke` or `both`; `sensitivity` is `low`, `normal` or `high`; `place` is a free key such as `parking`, `kitchen`, `server_room`, with `other` as the fallback. Any other value in a fixed-choice field gets a `422`.
+- With answers, the camera gets its own `PersistenceGate` window and thresholds and its own `SeverityTracker`, chosen from `location_profiles` in `shared/configs/config.yaml`. Without answers it uses the plain `decision_gate` values.
+- The response and `GET /api/v1/streams` carry, per camera: `stage` (0 = nothing, up to `max_stage`), `max_stage`, `alert_active`, `alarm_due` (true once the stage has reached the one this place alarms at), and `profile` (the preset name). Alert events (`GET /api/v1/alerts`, WebSocket) carry `stage`.
 
 ### 2.3 Backend Engineering Rules
 1. **Single Config Source:** Load thresholds (`fire_threshold`, `smoke_threshold`, `n_of_m_required`, `n_of_m_window`, `cooldown_frames`) exclusively from `shared/configs/config.yaml`.
@@ -125,11 +150,23 @@ The frontend is a lightweight web dashboard (React/Vite or Streamlit) consuming 
 
 ---
 
+### 3.2 Website flow (live)
+
+| View | File | What it does |
+| :--- | :--- | :--- |
+| Public pages | `SiteLayout.tsx`, `Home.tsx`, `InfoPages.tsx` | White theme, hash routes: `#/` (Home), `#/how-it-works`, `#/solutions`, `#/demo`, `#/about`, `#/contact`, `#/privacy`, `#/terms`, `#/login`. Shared header, footer and skip link. Contact sends nothing; it builds text to copy. |
+| Demo | `Demo.tsx` | Five camera slots of one station replaying recorded clips; the fire camera shows the stage and phone-alert list replayed from `public/demo/timeline.json` (real recorded output). Empty slots say so. Not live. |
+| Login | `Login.tsx`, `Root.tsx` | Placeholder, not authentication. `admin@gmail.com` / `admin` gives role `admin` (everything); any other Gmail address and password gives role `user` (live cameras, incidents, Add device only). The role is kept in `sessionStorage` and passed to `App` as `role`. |
+| First run | `SetupDialog.tsx` | Opens right after sign-in: camera source plus the questions (place, indoors/outdoors, is flame or smoke routine, sensitivity). Posts to `/api/v1/streams/connect`. |
+| Dashboard | `App.tsx`, `CameraCard.tsx` | Live cameras with a "Stage N/M" badge and profile name; the red banner and siren follow `alarm_due`; the sidebar **+ Add device** button reopens the dialog. |
+
+---
+
 ## 4. Model Training Handoff Checklist (For Member 2)
 
 When Member 2 finishes training **YOLO11s** (`P1-B`) and **TemporalConvLSTM** (`P1-C`), drop artifacts into the mounted directories so the backend picks them up cleanly:
 
-- **YOLO11s checkpoint:** `outputs/weights/yolo11s_fire_smoke.pt` (2 classes: `0: fire`, `1: smoke`)
+- **YOLO11s checkpoint:** `models/best.pt` (2 classes: `0: smoke`, `1: fire`, the D-Fire order)
 - **ConvLSTM checkpoint:** `outputs/weights/convlstm_64ch.pt` (`in_channels: 256`, `hidden_channels: 64`, `num_layers: 2`, `num_classes: 3`)
 - **Feature cache:** `data/feature_cache/` (`.pt` / `.npy` tensors shaped `(T=8, 256, H, W)`)
 - **Evaluation report:** `outputs/eval_summary.json` (containing `BinaryMetrics`, `TTD`, and `FAH` + `95% Poisson CI`)

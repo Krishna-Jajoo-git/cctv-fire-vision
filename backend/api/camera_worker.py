@@ -15,6 +15,8 @@ import numpy as np
 
 from backend.api.schemas import AlertEventSchema, StreamInfoSchema
 from backend.decision.persistence_gate import PersistenceGate
+from backend.decision.scene_baseline import SceneBaseline
+from backend.decision.severity import SeverityTracker, largest_area_fraction
 from backend.decision.smoke_motion import SmokeMotionCheck
 from backend.decision.state import AlertState, FrameEvidence
 
@@ -142,13 +144,23 @@ class CameraWorker:
         on_alert: Optional[Callable[[AlertEventSchema], None]] = None,
         smoke_motion: Optional[SmokeMotionCheck] = None,
         image_size: int = 640,
+        severity: Optional[SeverityTracker] = None,
+        scene_baseline: Optional[SceneBaseline] = None,
     ) -> None:
         """Initialize a camera worker for a single USB or IP video stream.
 
         ``image_size`` is the square detector input size in pixels, derived
         from ``data.image_size`` in the config by the stream manager; the
         other arguments describe the source, gate, model and alert callback.
+        ``severity`` turns a confirmed alert into stages that rise as the
+        detection grows and decides when each phone alarm is sent; without it
+        every confirmed alert is Stage 1 and notifies once. ``scene_baseline``
+        makes the camera spend its first seconds learning which still,
+        smoke-like spots are just the scene (a wall, a lamp); without it nothing
+        is learned and every detection goes to the gate at once.
         """
+        self.scene_baseline = scene_baseline
+        self.severity = severity
         self.image_size = image_size
         self.stream_id = stream_id
         self.name = name
@@ -185,6 +197,9 @@ class CameraWorker:
             state=AlertState.NO_EVENT,
             alert_active=False,
             active_class=None,
+            stage=0,
+            max_stage=severity.max_stage if severity is not None else 1,
+            profile=severity.profile.preset if severity is not None else None,
             confidence=0.0,
             window_hits=0,
             window_size=gate.n_of_m_window,
@@ -192,6 +207,10 @@ class CameraWorker:
             effective_fire_threshold=eff_fire,
             effective_smoke_threshold=eff_smoke,
             auto_threshold=gate.auto_threshold,
+            learning=scene_baseline.learning if scene_baseline is not None else False,
+            learning_remaining_sec=(
+                scene_baseline.remaining_sec(0.0) if scene_baseline is not None else 0.0
+            ),
             fps=self.sample_fps,
             inference_latency_ms=0.0,
             last_event=None,
@@ -240,6 +259,8 @@ class CameraWorker:
     def reset(self) -> AlertState:
         """Reset gate state, smoke motion history, cached boxes, and UI metadata immediately."""
         self.gate.reset()
+        if self.severity is not None:
+            self.severity.reset()
         if self.smoke_motion is not None:
             self.smoke_motion.reset()
         eff_fire, eff_smoke = self.gate.effective_thresholds()
@@ -252,6 +273,8 @@ class CameraWorker:
                     "state": AlertState.NO_EVENT,
                     "alert_active": False,
                     "active_class": None,
+                    "stage": 0,
+                    "alarm_due": False,
                     "confidence": 0.0,
                     "window_hits": 0,
                     "effective_fire_threshold": eff_fire,
@@ -259,6 +282,47 @@ class CameraWorker:
                 }
             )
             return self.info.state
+
+    def relearn(self) -> bool:
+        """Forget the learned background and learn the surroundings again.
+
+        Use this after the camera was moved or the scene changed. It does not
+        touch the alert state. Do not use it right after a real fire: smoke that
+        lingers in view could be learned as background.
+
+        Returns:
+            True if this camera has a scene baseline and it was restarted.
+        """
+        if self.scene_baseline is None:
+            return False
+        self.scene_baseline.reset()
+        if self.smoke_motion is not None:
+            self.smoke_motion.reset()  # re-establish the frame history for the static test
+        with self._lock:
+            self.info = self.info.model_copy(
+                update={
+                    "learning": self.scene_baseline.learning,
+                    "learning_remaining_sec": self.scene_baseline.remaining_sec(0.0),
+                    "background_regions": 0,
+                }
+            )
+        return True
+
+    def _smoke_is_static(self, box: Tuple[int, int, int, int]) -> bool:
+        """Say whether the region of a smoke box shows no change over time.
+
+        The confidence bypass of the motion check is skipped on purpose (a
+        confidence of 0): a wall that is detected with high confidence must still
+        be recognised as motionless.
+
+        Args:
+            box: ``(x1, y1, x2, y2)`` in pixels.
+
+        Returns:
+            True when the region is motionless; False when it moves, or when
+            there is no motion check to tell.
+        """
+        return self.smoke_motion is not None and not self.smoke_motion.is_moving(box, 0.0)
 
     def _draw_overlay(self, frame: Any) -> Any:
         """Draw the latest cached bounding boxes and gate status onto a frame copy."""
@@ -340,6 +404,44 @@ class CameraWorker:
                 self._latest_jpeg = None
                 self.info = self.info.model_copy(update={"status": "OFFLINE"})
 
+    def _update_severity(
+        self, decision: Any, boxes: Any, frame: Any
+    ) -> Tuple[int, bool]:
+        """Advance the severity stage for one sampled frame.
+
+        Args:
+            decision: The gate's ``GateDecision`` for this frame.
+            boxes: ``(x1, y1, x2, y2, conf)`` boxes of the alerting class this frame.
+            frame: BGR frame ``(H, W, 3)``, used for the frame area.
+
+        Returns:
+            ``(stage, notify)``: the current stage (0 with no alert) and whether a
+            phone alarm should go out now.
+        """
+        if self.severity is None:
+            return (1 if decision.alert_active else 0), decision.notify
+        height, width = frame.shape[:2]
+        active = decision.active_class if decision.alert_active else None
+        step = self.severity.update(active, largest_area_fraction(boxes, width, height))
+        return step.stage, step.notify
+
+    def _alarm_due(self, decision: Any, stage: int) -> bool:
+        """Say whether the dashboard should alarm for this camera right now.
+
+        Args:
+            decision: The gate's ``GateDecision`` for this frame.
+            stage: The current severity stage (0 with no alert).
+
+        Returns:
+            True when an alert is active and its stage has reached the stage this
+            camera's place alarms at (always true without a severity tracker).
+        """
+        if not decision.alert_active:
+            return False
+        if self.severity is None:
+            return True
+        return stage >= self.severity.profile.notify_stage(decision.active_class)
+
     def _process_frame(self, frame: Any, frame_idx: int, ts_sec: float) -> None:
         """Run YOLO11s prediction (thread-safe) and update the N-of-M PersistenceGate.
 
@@ -358,6 +460,7 @@ class CameraWorker:
                     physics_consistent=True,
                 )
             )
+            stage, _ = self._update_severity(decision, (), frame)  # no boxes: no growth
             eff_fire, eff_smoke = self.gate.effective_thresholds()
             self._last_boxes = []
             self._last_label = f"{self.stream_id} | WAITING (NO SIGNAL)"
@@ -370,6 +473,8 @@ class CameraWorker:
                         "state": decision.state,
                         "alert_active": decision.alert_active,
                         "active_class": decision.active_class,
+                        "stage": stage,
+                        "alarm_due": self._alarm_due(decision, stage),
                         "confidence": 0.0,
                         "window_hits": decision.window_hits,
                         "effective_fire_threshold": eff_fire,
@@ -386,6 +491,8 @@ class CameraWorker:
         fire_boxes: List[Tuple[int, int, int, int, float]] = []
         smoke_boxes: List[Tuple[int, int, int, int, float]] = []
         boxes: List[Tuple[Tuple[int, int, int, int], str, Tuple[int, int, int]]] = []
+        # (box, is_static) for each smoke-like detection, for the learning phase.
+        learned_smoke: List[Tuple[Tuple[int, int, int, int], bool]] = []
 
         if self.model is not None:
             if self.model_lock is not None:
@@ -414,7 +521,23 @@ class CameraWorker:
                 ):
                     # Static borderline smoke (likely specular glare): annotate & ignore.
                     boxes.append(((x1, y1, x2, y2), f"smoke(static) {conf:.2f}", (160, 160, 160)))
+                    if self.scene_baseline is not None and self.scene_baseline.learning:
+                        learned_smoke.append(((x1, y1, x2, y2), True))  # still counts as a sighting
                     continue
+                if cls_name == "smoke" and self.scene_baseline is not None:
+                    smoke_box = (x1, y1, x2, y2)
+                    static = self._smoke_is_static(smoke_box)
+                    if self.scene_baseline.learning:
+                        learned_smoke.append((smoke_box, static))
+                        if static:
+                            # A still smoke-like spot while learning: probably the scene
+                            # (a wall, a lamp). Show it, but do not feed it to the gate.
+                            boxes.append((smoke_box, f"smoke(learning) {conf:.2f}", (160, 160, 160)))
+                            continue
+                    elif self.scene_baseline.is_background(smoke_box, static):
+                        # Learned background that has not moved or grown: ignore it.
+                        boxes.append((smoke_box, f"background {conf:.2f}", (160, 160, 160)))
+                        continue
                 color = (0, 0, 255) if cls_name == "fire" else (0, 165, 255)
                 boxes.append(((x1, y1, x2, y2), f"{cls_name} {conf:.2f}", color))
                 if cls_name == "fire":
@@ -423,6 +546,11 @@ class CameraWorker:
                 elif cls_name == "smoke":
                     smoke_score = max(smoke_score, conf)
                     smoke_boxes.append((x1, y1, x2, y2, conf))
+
+        # Feed the learning phase once per sampled frame, even when nothing was found,
+        # so "how often a spot appeared" is measured against all frames.
+        if self.scene_baseline is not None and self.scene_baseline.learning:
+            self.scene_baseline.observe(ts_sec, learned_smoke)
 
         decision = self.gate.update(
             FrameEvidence(
@@ -436,18 +564,28 @@ class CameraWorker:
             )
         )
         latency_ms = round((time.perf_counter() - t0) * 1000.0, 2)
+        # Growth is measured on the class that is alerting, so smoke boxes cannot
+        # push a fire stage up and the other way round.
+        active_boxes = fire_boxes if decision.active_class == "fire" else smoke_boxes
+        stage, notify = self._update_severity(decision, active_boxes, frame)
 
         label = f"{self.stream_id} | {decision.state.value.upper()} hits={decision.window_hits}/{self.gate.n_of_m_window}"
         if decision.alert_active:
-            label += f" ({decision.confidence:.2f})"
+            label += f" stage {stage} ({decision.confidence:.2f})"
         status_color = (0, 0, 255) if decision.alert_active else (0, 200, 0)
+        learning = self.scene_baseline is not None and self.scene_baseline.learning
+        remaining = self.scene_baseline.remaining_sec(ts_sec) if self.scene_baseline else 0.0
+        if learning and not decision.alert_active:
+            # Say plainly that the camera is still getting to know the place.
+            label = f"{self.stream_id} | LEARNING SURROUNDINGS {remaining:.0f}s"
+            status_color = (255, 170, 0)
 
         self._last_boxes = boxes
         self._last_label = label
         self._last_color = status_color
 
         event_time = self.info.last_event
-        if decision.notify:
+        if notify:
             event_time = datetime.now().strftime("%H:%M:%S")
             if self.on_alert is not None:
                 self.on_alert(
@@ -460,6 +598,7 @@ class CameraWorker:
                         confidence=decision.confidence,
                         alarm_duration_sec=self.alarm_duration_sec,
                         reason=decision.reason,
+                        stage=max(1, stage),
                     )
                 )
 
@@ -471,11 +610,18 @@ class CameraWorker:
                     "state": decision.state,
                     "alert_active": decision.alert_active,
                     "active_class": decision.active_class,
+                    "stage": stage,
+                    "alarm_due": self._alarm_due(decision, stage),
                     "confidence": round(decision.confidence, 4),
                     "window_hits": decision.window_hits,
                     "effective_fire_threshold": eff_fire,
                     "effective_smoke_threshold": eff_smoke,
                     "auto_threshold": self.gate.auto_threshold,
+                    "learning": learning,
+                    "learning_remaining_sec": round(remaining, 1),
+                    "background_regions": (
+                        self.scene_baseline.region_count if self.scene_baseline else 0
+                    ),
                     "inference_latency_ms": latency_ms,
                     "last_event": event_time,
                 }

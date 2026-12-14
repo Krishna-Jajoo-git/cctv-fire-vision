@@ -1,6 +1,6 @@
 # Project Aim & Challenge Fulfillment Status — `cctv-fire-vision`
 
-**As of 2026-12-13.** Maps the five objectives and three challenges to what is implemented, tested and measured. Status words are used instead of percentages, because completion has not been measured. Measured numbers come from public data (D-Fire, MIVIA), not our own cameras; see [TODO.md](TODO.md).
+**As of 2026-12-14 (evening).** Maps the five objectives and three challenges to what is implemented, tested and measured. Status words are used instead of percentages, because completion has not been measured. Measured numbers come from public data (D-Fire, MIVIA), not our own cameras; see [TODO.md](TODO.md).
 
 ---
 
@@ -18,7 +18,7 @@
 
 | Challenge | Status | Notes |
 | :--- | :--- | :--- |
-| Early detection | **Partial** | The detector finds smoke and fire in many MIVIA clips (fire 11 of 14 at the current thresholds); time to detection is unmeasured. Auto thresholds can delay a faint fire ([PROBLEMS.md](PROBLEMS.md) #1). Staged alerts now also warn again as a fire grows. |
+| Early detection | **Partial** | The detector finds smoke and fire in many MIVIA clips (fire 11 of 14 at the current thresholds); time to detection is now measured on estimated onsets (median 2.4 s; see section 4). Auto thresholds can delay a faint fire ([PROBLEMS.md](PROBLEMS.md) #1). Staged alerts now also warn again as a fire grows. |
 | False alarm reduction | **Partial** | Gate and glare filter are live; look-alikes (steam, fog, clouds) are not separately tested. |
 | Temporal consistency | **Working** | Detections must persist in the same camera's window before any alert, with hysteresis and cooldown. The window length now depends on the place. |
 
@@ -32,7 +32,16 @@
 | Questions asked before a camera connects | **Built** | `SetupDialog.tsx`, opened after sign-in and by "Add device" (+). |
 | Homepage, demo and login | **Built** | Demo has all 5 camera slots filled (four clips cut from two indoor lab recordings, one watermarked fire clip); login is a placeholder with an admin account (`admin@gmail.com` / `admin`) and user access for any other Gmail address; the roles only hide controls in the page. |
 
-## 4. Next priorities
+## 4. Where things stand on 14 December
+
+- **Early detection:** time to detection is now measured on 53 positive clips with estimated onsets: median 2.4 s, mean 7.8 s (`balanced/normal`). The larger problem is missed events (13 of 53), which come from the detector.
+- **Detector retrain:** fine-tuning on D-Fire plus FASDD is paused at epoch 21 of 42 (validation mAP50 0.788); it resumes on the B200 tomorrow. The new weights are not yet compared with the old on test sets or video.
+- **False alarms:** 1 alarm in 18.6 minutes of normal footage; this is too little footage to be sure (95% range is wide). Real normal footage is still needed.
+- **Temporal model:** not started. Plan is a motion-feature classifier first, ConvLSTM only after a few hundred labelled clips.
+
+Resume steps and the order of work are at the top of [TODO.md](TODO.md).
+
+## 5. Next priorities
 
 1. Test the per-place presets and the stage rule on matching footage, including routine-fire negatives (parking exhaust, an outdoor bonfire, cooking, welding).
 2. Rerun the evaluation on the B200 with and without the glare filter, and pick the alert hold time from the cooldown sweep.

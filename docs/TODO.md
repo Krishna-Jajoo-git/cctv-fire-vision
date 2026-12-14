@@ -1,10 +1,64 @@
 # Fire and smoke detection: to-do list
 
-As of 13 Dec 2026
+As of 14 Dec 2026 (evening)
 
 The trained detector and basic alert logic exist, but spatial attention, temporal learning and evaluation are still to be built. This list covers the first version of the problem statement: *A Spatiotemporal Attention-Based Deep Learning Framework for Early Fire and Smoke Detection with False Alarm Reduction in Video Surveillance*.
 
 Uncertainty estimation and calibration belong to the revised version, so they are left out. The dashboard and website were added in the new strategy below (13 December).
+
+## STATUS AT END OF 14 DECEMBER, AND HOW TO RESUME (read this first)
+
+**Nothing is committed or pushed.** The user asked to hold everything and make one single commit later (see AGENTS.md section 1.1; Krishna's squash merges are what cause the ahead/behind mismatch, so ask for a merge commit).
+
+### Detector retraining on the B200 (paused at epoch 21 of 42)
+
+- Run: fine-tune `models/best.pt` (YOLO11s, D-Fire) on **D-Fire train (14,122 images) + FASDD_CV train (76,101 images)**, classes 0 smoke, 1 fire. 42 epochs, batch 64, 640 px, 3 data workers (16 GB RAM server), validation on a fixed 4,000-image subset (2,000 from each source).
+- Stopped cleanly after epoch 21 because the B200 was not available for longer. The server-side checkpoint is `~/runs/b200/full/weights/last.pt` (epoch index 20, optimizer state saved, 56.9 MB).
+- Validation curve (4,000-image mix, not comparable with the test-set numbers below): epoch 1 mAP50 0.718, epoch 7 0.749, epoch 14 0.779, epoch 21 **0.788** (P 0.785, R 0.705, mAP50-95 0.503). Gains are flattening; the last 10 epochs switch off mosaic augmentation and usually add a little.
+- Speed was 3.6 min per epoch, but the server is shared and one epoch took 9.7 min. Plan for 21 more epochs: 80 minutes to 2.5 hours.
+- **Backup on this Mac:** `/Users/meetagrawal/Documents/NVIDIA /b200-backup-2026-12-14/` (outside the repo) holds `last_epoch21.pt`, `best_epoch21.pt`, `results.csv`, `args.yaml`, the merged dataset yaml, the validation image list, the training and stop scripts, the 80-clip detections of the OLD model, and the onset labels.
+
+**To resume tomorrow (on the B200, over SSH):**
+1. Check nothing of ours is running: `ps -u labuser-AI-12 -o pid,cmd | grep train_full`. Check free memory with `free -m` (needs about 8 GB free; use 3 workers, never 8).
+2. If `~/runs/b200/full/weights/last.pt` is missing, copy `last_epoch21.pt` from the backup to that path (name it `last.pt`). Also check that the data still exists: `~/data/processed/merged_dfire_fasdd_fastval.yaml`, `~/data/processed/fasdd_cv_yolo` (hard-linked images, swapped labels) and `~/data/raw/d-fire`.
+3. `cd ~/cctv-b200 && nohup python3 train_full.py > ~/data/logs/full2.log 2>&1 < /dev/null &`. The script resumes from `last.pt` with the saved settings, so do not change epochs, batch or data. It continues at epoch 22.
+4. Progress: `wc -l ~/runs/b200/full/results.csv` (rows minus 1 = epochs done). To stop again after epoch N: `cd ~/cctv-b200 && USER=labuser-AI-12 setsid nohup python3 stop_after.py N > /dev/null 2>&1 < /dev/null &`, then read `~/data/logs/stop_after.log`.
+
+### Interim test (deliberately NOT run yet; do it tomorrow BEFORE resuming training)
+
+Question it answers: is the epoch-21 model already better than the old `models/best.pt` on the thing that matters, the video clips? About 5 minutes on the B200.
+1. Run `eval_presets.py --model ~/runs/b200/full/weights/best.pt --cache outputs/new_epoch21.pkl` with the same `--set VIDEOS=LABELS` arguments as the old run (80 unique clips: MIVIA set 1, set 2 and the pos/neg AVI sets; leave out the duplicated `KJ_*` copies).
+2. Compare with the old model's numbers below. Keep the old model unless the new one is better on the video clips.
+3. The old model's cached detections are in the backup (`old_model_detections_80clips.pkl`) and in `outputs/preset_detections.pkl` on the server.
+
+### Measured so far (old model, `models/best.pt`)
+
+- D-Fire test set: P 0.770, R 0.726, mAP50 0.772 (smoke AP50 0.833, fire 0.711).
+- FASDD test set: P 0.696, R 0.568, mAP50 0.600 (smoke 0.464, fire 0.736).
+- 80 unique clips (53 positive: 25 fire, 28 smoke; 27 negative, 18.6 min), `balanced/normal` preset: recall 0.75, precision 0.98, median delay **2.4 s**, mean 7.8 s, 13 events missed, 1 false alarm on normal footage (3.2 per hour; the 8.8 per hour in the onset table also counts alerts just before my estimated onset). `balanced/high`: recall 0.79, median delay 1.0 s. Strict presets (`tolerant`, `outdoor`) miss 18 to 19 of 53.
+- Misses look detector-limited, not gate-limited: 15 positives have weak or no detections, 2 have none (`mivia_fire_02`, `mivia_fire_24`). This is why more detector training is the first step.
+- Earlier "49 false alarms per hour on look-alikes" was a labelling error: the KJ clips are copies of MIVIA set 1 (see PROBLEMS.md).
+
+### Onset labels (new)
+
+`data/labels/mivia_onsets.csv`: 53 positive clips with `onset_sec` (when the fire or smoke first appears), `uncertainty_sec` and `source`. 25 were estimated by the assistant from 12-frame strips (so they are approximate; some are upper bounds because the event was already visible in the first frame), 28 were set to 0 because the detector fired in the first 2 seconds. Time to detection is now measurable. Treat these as estimates and fix any you disagree with.
+
+### Order of work after the retrain finishes
+
+1. Evaluate the new weights on the D-Fire test set, the FASDD test set and the 80-clip video set. Keep the old model unless the video result improves.
+2. If the new model wins, copy its `best.pt` to `models/best.pt` (keep the old one as `models/best_dfire_only.pt`).
+3. Motion-feature classifier on the new detections (persistence, drift, flicker; the probe showed persistence separates events from normal footage at the median, box growth does not). ConvLSTM only after a few hundred labelled clips exist.
+4. Optional second detector round with the Pyro-SDIS hard negatives (1,634 false-positive images) if false alarms stay the weak spot.
+5. Unpack FIRESENSE (`~/data/raw/firesense`, CC BY 4.0) only when the server is idle; it has more labelled video.
+
+## Detector and evaluation plan (14 December)
+
+- [x] Score every preset on cached detections (`scripts/eval_presets.py`).
+- [x] Download FASDD_CV (3.4 GB, CC BY 4.0) to the B200 and fine-tune on D-Fire plus FASDD (42 epochs, results in `~/runs/b200/full`). It is judged on the FASDD test set, the D-Fire test set and the 80-clip video evaluation. Keep the old model unless the video result improves.
+- [ ] Tell Krishna that the `KJ` clips duplicate MIVIA set 1 and that `lookalike` is the same footage labelled `smoke`. Fix or drop `labels_kj.csv`.
+- [ ] Collect real normal footage (kitchens, offices, steam, vehicles, sunlight), at least a few hours, and mark onset times by hand so time to detection is exact (the 53 positive clips already have estimated onsets in `data/labels/mivia_onsets.csv`).
+- [ ] Build the motion-feature check (box growth, drift, flicker over time) on the cached detections before attempting the ConvLSTM, which needs a few hundred labelled clips.
+- [ ] Add a "false alarm" button that feeds each camera's scene baseline and thresholds, and ignore zones the user can draw.
 
 ## New strategy (13 December): staged alerts, per-place settings, website
 
@@ -75,7 +129,7 @@ Needs no GPU, can be done on the Mac or by hand:
 
 - [ ] Commit the sweep code, open the PR into Krishna's `Meet`, and ask him to merge PR #32 first (use a merge commit, not squash)
 - [x] Add Krishna's `SmokeMotionCheck` to the eval: `eval_videos.py` now applies it by default (`--no-smoke-motion` turns it off) and records `smoke_motion_filter` in the output JSON. Not yet run on real videos, so the earlier false alarm figures still describe the detector plus the gate only. **On the B200:** rerun both sets with and without the flag and compare.
-- [ ] Mark onset times for the 12 UniDataPro clips (preview sheets are in `~/Downloads/archive` on the Mac) and for the MIVIA clips, so time to detection can be measured
+- [~] (MIVIA and pos/neg clips now have estimated onsets in `data/labels/mivia_onsets.csv`; only hand-checking remains) Mark onset times for the 12 UniDataPro clips (preview sheets are in `~/Downloads/archive` on the Mac) and for the MIVIA clips, so time to detection can be measured
 - [ ] Record 30–60 minutes with no fire or smoke (kitchen, office, reflections, shiny furniture) on a phone, noting place and day, evening or night
 - [ ] Decide on the auto thresholds (24 false alarms per hour against 4 for the fixed gate; needs more negatives first)
 - [ ] Find where to download FASDD and plan the label conversion

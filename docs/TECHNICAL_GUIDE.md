@@ -95,9 +95,15 @@ cctv-fire-vision/
 │       └── openapi.json
 ├── scripts/
 │   ├── detect_video.py
+│   ├── eval_presets.py
 │   ├── eval_videos.py
-│   └── make_demo_timeline.py
+│   ├── make_demo_timeline.py
+│   ├── prepare_fasdd.py
+│   ├── stop_training_after.py
+│   └── train_detector.py
 ├── data/
+│   ├── labels/
+│   │   └── mivia_onsets.csv
 │   ├── raw/.gitkeep
 │   ├── processed/.gitkeep
 │   ├── feature_cache/.gitkeep
@@ -223,6 +229,11 @@ cctv-fire-vision/
 | `tests/test_gate.py` | `PersistenceGate`, 4-state enum, and Phase 2 stub unit tests (`TestPersistenceGate`). |
 | `tests/test_metrics.py` | Binary metrics, TTD, FAH, Poisson CI, and ECE stub unit tests (`TestMetrics`). |
 | `model/eval/video_eval.py` | Video-level scoring: `load_labels()`, `score_video()` under three rules (single frame, gate with fixed and with auto thresholds), `summarise()`, `sweep_cooldowns()` (re-scores saved detections at several alert hold times) and `drop_static_smoke()` (the live static-glare filter applied to one frame's smoke boxes). |
+| `scripts/eval_presets.py` | CLI that runs the detector once per labelled video (`--set VIDEOS=LABELS`, repeatable), caches the detections in `outputs/preset_detections.pkl`, then replays the persistence gate under every preset in `location_profiles.presets` (each with normal, high and low sensitivity) and prints recall, precision, false alarms per hour and missed events. Saves `outputs/preset_eval.json`. |
+| `scripts/train_detector.py` | B200-server script (on the server it is `~/cctv-b200/train_full.py`): fine-tunes `best.pt` on D-Fire + FASDD for 42 epochs, validating on a fixed 4,000-image subset; resumes automatically from `last.pt`. Not runnable on a laptop (paths assume the server's home folder). |
+| `scripts/prepare_fasdd.py` | B200-server script (`~/cctv-b200/prep_fasdd.py`): makes a YOLO copy of FASDD_CV with class ids swapped to our order (0 smoke, 1 fire). Images must be hard-linked, not symlinked. |
+| `scripts/stop_training_after.py` | B200-server script (`~/cctv-b200/stop_after.py`): waits until N epochs are logged, then stops training cleanly and checks the resume checkpoint. |
+| `data/labels/mivia_onsets.csv` | Estimated onset second (when fire or smoke first appears) for the 53 positive clips, with uncertainty and source. 25 were estimated from frame strips, 28 set to 0 because the detector fired in the first 2 s. Used to measure time to detection. |
 | `scripts/eval_videos.py` | CLI that runs the detector over labelled videos (with the `SmokeMotionCheck` filter unless `--no-smoke-motion`), prints the comparison, optionally a hold-time table (`--cooldowns`), saves `outputs/video_eval.json`, and with `--publish` writes `outputs/eval_summary.json` for the dashboard. |
 | `tests/test_scene_baseline.py` | Unit tests for `SceneBaseline`: a still spot becomes background, moving or grown smoke does not, flickering spots are not learned, reset relearns. |
 | `tests/test_scene_learning.py` | Worker-level tests with a stand-in detector: a confident still wall alarms without learning, never alarms with it; fire during learning still alarms; moving smoke on a learned spot is not ignored; relearn. |

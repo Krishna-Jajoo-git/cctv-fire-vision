@@ -1,6 +1,6 @@
 # True Project Condition — `cctv-fire-vision`
 
-**Snapshot date:** 2026-12-13
+**Snapshot date:** 2026-12-14 (evening)
 **Repository state:** `main` plus uncommitted work (staged alerts, per-place settings, website). Nothing from this round is committed or pushed.
 **Purpose:** What actually runs today, what is a stub, what is broken, and what is missing.
 
@@ -72,7 +72,13 @@ All from public data, not our cameras (details in [TODO.md](TODO.md)):
 - MIVIA set 1 (31 videos): fire found in 11 of 14, smoke in 11 to 13 of 15 depending on the rule.
 - MIVIA set 2 (14.8 minutes of true negatives): fixed-threshold gate gave 4 false alarms per hour (95% range 0.05 to 23), recall 0.79.
 
-Not measured: the effect of the glare filter, time to detection, behaviour in fog, rain or low light, any of the new per-place presets, and the stage rule.
+**Added on 14 December (B200):**
+
+- FASDD_CV test set, `models/best.pt`: mAP50 0.600 (smoke 0.464, fire 0.736). D-Fire test set: mAP50 0.772.
+- 80 unique video clips (the earlier 114 included 34 duplicate copies), `balanced/normal` preset: recall 0.75, precision 0.98, median time to detection 2.4 s (mean 7.8 s), 13 of 53 events missed. Onset times are estimated (see `data/labels/mivia_onsets.csv`).
+- **Retraining in progress, paused at epoch 21 of 42** (D-Fire + FASDD, validation mAP50 0.788 on a 4,000-image mix). The new weights have not yet been tested on the video clips or the test sets, so `models/best.pt` is still the old model. Resume steps are in [TODO.md](TODO.md).
+
+Not measured: the effect of the glare filter, behaviour in fog, rain or low light, any of the new per-place presets, and the stage rule.
 
 ---
 

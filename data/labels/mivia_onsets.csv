@@ -1,0 +1,54 @@
+file,label,duration_sec,onset_sec,uncertainty_sec,source,notes
+mivia_fire_01.mp4,fire,47.2,2.0,2,estimated_by_assistant_from_frames,flame already visible in first tile
+mivia_fire_02.mp4,fire,4.7,1.8,1,estimated_by_assistant_from_frames,tiny distant smoke on horizon; very hard
+mivia_fire_03.mp4,fire,17.3,0.0,2,auto_zero,detector fired within first 2s
+mivia_fire_04.mp4,fire,16.4,0.0,2,auto_zero,detector fired within first 2s
+mivia_fire_05.mp4,fire,13.9,0.0,2,auto_zero,detector fired within first 2s
+mivia_fire_06.mp4,fire,120.1,5.0,5,estimated_by_assistant_from_frames,flame visible in first tile (upper bound)
+mivia_fire_07.mp4,fire,13.3,0.0,2,auto_zero,detector fired within first 2s
+mivia_fire_08.mp4,fire,16.3,0.0,2,auto_zero,detector fired within first 2s
+mivia_fire_09.mp4,fire,17.0,0.0,2,auto_zero,detector fired within first 2s
+mivia_fire_10.mp4,fire,14.6,0.0,2,auto_zero,detector fired within first 2s
+mivia_fire_11.mp4,fire,14.4,0.0,2,auto_zero,detector fired within first 2s
+mivia_fire_12.mp4,fire,14.5,0.0,2,auto_zero,detector fired within first 2s
+mivia_fire_13.mp4,fire,66.5,2.8,3,estimated_by_assistant_from_frames,"small flame in bin, far down corridor"
+mivia_fire_14.mp4,fire,369.2,215.0,16,estimated_by_assistant_from_frames,box ignites between 200.0s and 230.7s
+mivia_fire_15.mp4,smoke,16.3,2.0,1,estimated_by_assistant_from_frames,small smoke puff by the pot
+mivia_fire_16.mp4,smoke,90.0,0.0,2,auto_zero,detector fired within first 2s
+mivia_fire_17.mp4,smoke,69.0,12.0,4,estimated_by_assistant_from_frames,first wisp between 8.6s and 14.4s
+mivia_fire_18.mp4,smoke,60.6,2.5,3,estimated_by_assistant_from_frames,smoke in first tile; burned-in 'Emergency! Smoke Detected' text appears later
+mivia_fire_19.mp4,smoke,63.0,5.0,3,estimated_by_assistant_from_frames,"smoke by 7.9s, none at 2.6s"
+mivia_fire_20.mp4,smoke,662.2,55.0,28,estimated_by_assistant_from_frames,first puff between 27.6s and 82.8s
+mivia_fire_22.mp4,smoke,900.8,0.0,2,auto_zero,detector fired within first 2s
+mivia_fire_23.mp4,smoke,871.9,150.0,40,estimated_by_assistant_from_frames,"ambiguous: faint mark at 36s, clear plume by 181s"
+mivia_fire_24.mp4,smoke,23.9,6.0,2,estimated_by_assistant_from_frames,"backlit corridor, smoke from about 7s"
+mivia_fire_25.mp4,smoke,14.1,0.0,1,estimated_by_assistant_from_frames,plume present from first tile
+mivia_fire_26.mp4,smoke,121.6,5.0,5,estimated_by_assistant_from_frames,distant smoke in first tile (upper bound)
+mivia_fire_27.mp4,smoke,140.0,5.8,6,estimated_by_assistant_from_frames,smoke in first tile (upper bound)
+mivia_fire_28.mp4,smoke,241.8,30.0,10,estimated_by_assistant_from_frames,"tiny puff at 30s, clear by 50s"
+mivia_fire_29.mp4,smoke,60.9,2.5,3,estimated_by_assistant_from_frames,grey plume behind buildings from first tile
+mivia_fire_21.mp4,smoke,12.2,1.5,1,estimated_by_assistant_from_frames,"faint wisp, tiny"
+mivia_smoke_fire_raw/pos/posVideo1.868.avi,fire,29.3,0.0,2,auto_zero,detector fired within first 2s
+mivia_smoke_fire_raw/pos/posVideo10.869.avi,fire,7.8,0.0,2,auto_zero,detector fired within first 2s
+mivia_smoke_fire_raw/pos/posVideo11.870.avi,fire,11.9,0.0,2,auto_zero,detector fired within first 2s
+mivia_smoke_fire_raw/pos/posVideo2.871.avi,fire,17.0,0.7,1,estimated_by_assistant_from_frames,kitchen sink fire from first tile
+mivia_smoke_fire_raw/pos/posVideo3.872.avi,fire,12.7,0.0,2,auto_zero,detector fired within first 2s
+mivia_smoke_fire_raw/pos/posVideo4.873.avi,fire,55.2,0.0,2,auto_zero,detector fired within first 2s
+mivia_smoke_fire_raw/pos/posVideo5.874.avi,fire,80.3,0.0,2,auto_zero,detector fired within first 2s
+mivia_smoke_fire_raw/pos/posVideo6.875.avi,fire,25.8,0.0,2,auto_zero,detector fired within first 2s
+mivia_smoke_fire_raw/pos/posVideo7.876.avi,fire,54.7,2.0,2,estimated_by_assistant_from_frames,flame on paper in first tile
+mivia_smoke_fire_raw/pos/posVideo8.877.avi,fire,17.1,0.0,2,auto_zero,detector fired within first 2s
+mivia_smoke_fire_raw/pos/posVideo9.878.avi,fire,22.1,0.0,2,auto_zero,detector fired within first 2s
+mivia_smoke_smoke_raw/pos/testpos01.817.avi,smoke,17.0,0.0,2,auto_zero,detector fired within first 2s
+mivia_smoke_smoke_raw/pos/testpos02.818.avi,smoke,57.7,0.0,2,auto_zero,detector fired within first 2s
+mivia_smoke_smoke_raw/pos/testpos03.819.avi,smoke,21.5,0.0,2,auto_zero,detector fired within first 2s
+mivia_smoke_smoke_raw/pos/testpos04.820.avi,smoke,78.6,0.0,2,auto_zero,detector fired within first 2s
+mivia_smoke_smoke_raw/pos/testpos05.821.avi,smoke,109.6,4.0,4,estimated_by_assistant_from_frames,white smoke upper right in first tile; burned-in outlines
+mivia_smoke_smoke_raw/pos/testpos06.822.avi,smoke,20.1,0.0,1,estimated_by_assistant_from_frames,smoke from first tile
+mivia_smoke_smoke_raw/pos/testpos07.823.avi,smoke,70.1,2.9,3,estimated_by_assistant_from_frames,wisp above bucket in first tile
+mivia_smoke_smoke_raw/pos/testpos08.824.avi,smoke,24.2,1.0,1,estimated_by_assistant_from_frames,smoke by shed in first tile
+mivia_smoke_smoke_raw/pos/testpos09.825.avi,smoke,27.6,0.0,2,auto_zero,detector fired within first 2s
+mivia_smoke_smoke_raw/pos/testpos10.826.avi,smoke,49.0,0.0,2,auto_zero,detector fired within first 2s
+mivia_smoke_smoke_raw/pos/testpos11.827.avi,smoke,27.1,1.0,1,estimated_by_assistant_from_frames,smoke from barrel in first tile
+mivia_smoke_smoke_raw/pos/testpos12.828.avi,smoke,12.1,0.0,2,auto_zero,detector fired within first 2s
+mivia_smoke_smoke_raw/pos/testpos13.829.avi,smoke,15.5,0.0,2,auto_zero,detector fired within first 2s

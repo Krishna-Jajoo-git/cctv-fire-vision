@@ -1,10 +1,109 @@
 # Fire and smoke detection: to-do list
 
-As of 13 Dec 2026
+As of 16 Dec 2026. One-page summary of done and left: [PROJECT_PROGRESS.md](PROJECT_PROGRESS.md).
 
 The trained detector and basic alert logic exist, but spatial attention, temporal learning and evaluation are still to be built. This list covers the first version of the problem statement: *A Spatiotemporal Attention-Based Deep Learning Framework for Early Fire and Smoke Detection with False Alarm Reduction in Video Surveillance*.
 
 Uncertainty estimation and calibration belong to the revised version, so they are left out. The dashboard and website were added in the new strategy below (13 December).
+
+## STATUS ON 16 DECEMBER, AND HOW TO RESUME (read this first)
+
+**Nothing is committed or pushed.** The user asked to hold everything and make one single commit later (see AGENTS.md section 1.1; Krishna's squash merges are what cause the ahead/behind mismatch, so ask for a merge commit).
+
+### Detector retraining on the B200 (FINISHED: 42 of 42 epochs on 16 December)
+
+**Progress log (validation on the fixed 4,000-image mix; not comparable with test-set numbers)**
+
+| Date | Event | mAP50 | P | R | mAP50-95 |
+|---|---|---|---|---|---|
+| 14 Dec | Epoch 21, stopped cleanly (B200 not available) | 0.788 | 0.785 | 0.705 | 0.503 |
+| 16 Dec | Resumed from `last.pt`, ran epoch 22, stopped cleanly for the interim video test | 0.789 | 0.788 | 0.705 | 0.505 |
+| 16 Dec | Resumed again (log `~/data/logs/full3.log`); epoch 28 reached | 0.795 | 0.787 | 0.713 | 0.511 |
+| 16 Dec | **Epoch 42, training complete** (the last 20 epochs took 1.13 hours; mosaic off from epoch 33) | **0.811** | 0.801 | 0.736 | 0.531 |
+
+Final per class on the validation mix: smoke P 0.859, R 0.783, mAP50 0.861, mAP50-95 0.619; fire P 0.745, R 0.686, mAP50 0.762, mAP50-95 0.443. Inference 3.4 ms per image (YOLO11s, 9.4 M parameters). Final weights: `~/runs/b200/full/weights/best_epoch42.pt` and `last_epoch42.pt` (19.2 MB each, optimizer stripped), copied to the Mac backup in `b200-backup-2026-12-14/final-2026-12-16/`.
+
+Training is finished; no more epochs are needed. The resume steps below only apply if a further run is started.
+
+Epoch-22 weights are kept on the server as `~/runs/b200/full/weights/best_epoch22.pt` and `last_epoch22.pt`.
+
+- Run: fine-tune `models/best.pt` (YOLO11s, D-Fire) on **D-Fire train (14,122 images) + FASDD_CV train (76,101 images)**, classes 0 smoke, 1 fire. 42 epochs, batch 64, 640 px, 3 data workers (16 GB RAM server), validation on a fixed 4,000-image subset (2,000 from each source).
+- Stopped cleanly after epoch 21 because the B200 was not available for longer. The server-side checkpoint is `~/runs/b200/full/weights/last.pt` (epoch index 20, optimizer state saved, 56.9 MB).
+- Validation curve (4,000-image mix, not comparable with the test-set numbers below): epoch 1 mAP50 0.718, epoch 7 0.749, epoch 14 0.779, epoch 21 **0.788** (P 0.785, R 0.705, mAP50-95 0.503). Gains are flattening; the last 10 epochs switch off mosaic augmentation and usually add a little.
+- Speed was 3.6 min per epoch, but the server is shared and one epoch took 9.7 min. Plan for 21 more epochs: 80 minutes to 2.5 hours.
+- **Backup on this Mac:** `/Users/meetagrawal/Documents/NVIDIA /b200-backup-2026-12-14/` (outside the repo) holds `last_epoch21.pt`, `best_epoch21.pt`, `results.csv`, `args.yaml`, the merged dataset yaml, the validation image list, the training and stop scripts, the 80-clip detections of the OLD model, and the onset labels.
+
+**To resume again if the run is stopped (on the B200, over SSH):**
+1. Check nothing of ours is running: `ps -u labuser-AI-12 -o pid,cmd | grep train_full`. Check free memory with `free -m` (needs about 8 GB free; use 3 workers, never 8).
+2. If `~/runs/b200/full/weights/last.pt` is missing, copy `last_epoch21.pt` from the backup to that path (name it `last.pt`). Also check that the data still exists: `~/data/processed/merged_dfire_fasdd_fastval.yaml`, `~/data/processed/fasdd_cv_yolo` (hard-linked images, swapped labels) and `~/data/raw/d-fire`.
+3. `cd ~/cctv-b200 && nohup python3 train_full.py > ~/data/logs/full2.log 2>&1 < /dev/null &`. The script resumes from `last.pt` with the saved settings, so do not change epochs, batch or data. It continues at epoch 22.
+4. Progress: `wc -l ~/runs/b200/full/results.csv` (rows minus 1 = epochs done). To stop again after epoch N: `cd ~/cctv-b200 && USER=labuser-AI-12 setsid nohup python3 stop_after.py N > /dev/null 2>&1 < /dev/null &`, then read `~/data/logs/stop_after.log`.
+
+### Final video test: DONE on 16 December (epoch-42 model against the old model)
+
+Same 80 unique clips and presets as the interim test. **The final model wins and has no false alarms on any preset.**
+
+| Preset | Recall old / e22 / **e42** | Precision old / e22 / **e42** | False alarms per hour old / e22 / **e42** | Missed old / e22 / **e42** |
+|---|---|---|---|---|
+| balanced/normal | 0.77 / 0.89 / **0.92** | 0.98 / 1.00 / **1.00** | 3.2 / 0.0 / **0.0** | 12 / 6 / **4** |
+| balanced/high | 0.81 / 0.94 / **0.94** | 0.90 / 0.96 / **1.00** | 19.3 / 9.7 / **0.0** | 10 / 3 / **3** |
+| most_sensitive/high | 0.81 / 0.94 / **0.94** | 0.86 / 0.96 / **1.00** | 35.5 / 9.7 / **0.0** | 10 / 3 / **3** |
+| tolerant/normal | 0.66 / 0.79 / **0.83** | 1.00 / 1.00 / **1.00** | 0.0 / 0.0 / **0.0** | 18 / 11 / **9** |
+| outdoor/normal | 0.64 / 0.75 / **0.81** | 1.00 / 1.00 / **1.00** | 0.0 / 0.0 / **0.0** | 19 / 13 / **10** |
+
+Caution: 27 normal clips (about 18.6 minutes) is too little normal footage to claim "zero false alarms" in general; more real normal footage is still needed. Server file: `~/cctv-b200/outputs/new_epoch42_eval.json`.
+
+### Interim video test: DONE on 16 December (epoch-22 model against the old model)
+
+Same 80 unique clips (MIVIA set 1 plus set 2; the 31 `KJ_*` copies left out), same labels, same presets. The new model is better on every one of the 18 preset/sensitivity variants (recall higher, false alarms equal or lower).
+
+| Preset | Recall old / new | Precision old / new | False alarms per hour old / new | Missed old / new |
+|---|---|---|---|---|
+| balanced/normal | 0.77 / **0.89** | 0.98 / **1.00** | 3.2 / **0.0** | 12 / **6** |
+| balanced/high | 0.81 / **0.94** | 0.90 / **0.96** | 19.3 / **9.7** | 10 / **3** |
+| most_sensitive/high | 0.81 / **0.94** | 0.86 / **0.96** | 35.5 / **9.7** | 10 / **3** |
+| tolerant/normal | 0.66 / **0.79** | 1.00 / 1.00 | 0.0 / 0.0 | 18 / **11** |
+| outdoor/normal | 0.64 / **0.75** | 1.00 / 1.00 | 0.0 / 0.0 | 19 / **13** |
+
+Notes: time to detection is not in this table because the label files used on the server have no onset times (use `data/labels/mivia_onsets.csv` for that). The old baseline differs slightly from the figures below (recall 0.77 against 0.75) for the same reason. Server files: `~/cctv-b200/outputs/new_epoch22_eval.json`, `old_80_eval.json`, `new_epoch22.pkl`, `old_80.pkl`. Rerun this test on the final epoch-42 `best.pt` (about 5 minutes) with the same two `--set` arguments: `$S/converted_mp4=~/cctv-fix/mivia/labels_mivia.csv` and `$S=~/cctv-fix/mivia/labels_m2.csv`, where `S=~/data/raw/staging`.
+
+(Original plan, kept for reference.)
+
+Question it answers: is the epoch-21 model already better than the old `models/best.pt` on the thing that matters, the video clips? About 5 minutes on the B200.
+1. Run `eval_presets.py --model ~/runs/b200/full/weights/best.pt --cache outputs/new_epoch21.pkl` with the same `--set VIDEOS=LABELS` arguments as the old run (80 unique clips: MIVIA set 1, set 2 and the pos/neg AVI sets; leave out the duplicated `KJ_*` copies).
+2. Compare with the old model's numbers below. Keep the old model unless the new one is better on the video clips.
+3. The old model's cached detections are in the backup (`old_model_detections_80clips.pkl`) and in `outputs/preset_detections.pkl` on the server.
+
+### Measured so far (old model, `models/best.pt`)
+
+- D-Fire test set: P 0.770, R 0.726, mAP50 0.772 (smoke AP50 0.833, fire 0.711).
+- FASDD test set: P 0.696, R 0.568, mAP50 0.600 (smoke 0.464, fire 0.736).
+- 80 unique clips (53 positive: 25 fire, 28 smoke; 27 negative, 18.6 min), `balanced/normal` preset: recall 0.75, precision 0.98, median delay **2.4 s**, mean 7.8 s, 13 events missed, 1 false alarm on normal footage (3.2 per hour; the 8.8 per hour in the onset table also counts alerts just before my estimated onset). `balanced/high`: recall 0.79, median delay 1.0 s. Strict presets (`tolerant`, `outdoor`) miss 18 to 19 of 53.
+- Misses look detector-limited, not gate-limited: 15 positives have weak or no detections, 2 have none (`mivia_fire_02`, `mivia_fire_24`). This is why more detector training is the first step.
+- Earlier "49 false alarms per hour on look-alikes" was a labelling error: the KJ clips are copies of MIVIA set 1 (see PROBLEMS.md).
+
+### Onset labels (new)
+
+`data/labels/mivia_onsets.csv`: 53 positive clips with `onset_sec` (when the fire or smoke first appears), `uncertainty_sec` and `source`. 25 were estimated by the assistant from 12-frame strips (so they are approximate; some are upper bounds because the event was already visible in the first frame), 28 were set to 0 because the detector fired in the first 2 seconds. Time to detection is now measurable. Treat these as estimates and fix any you disagree with.
+
+### Order of work after the retrain finishes
+
+**Decision on 16 December: FASDD is not used for testing.** The new model trains on FASDD, so a FASDD test would be in-distribution for it and cannot be compared with the old model's 0.600 (which was a cross-dataset result). Final testing uses only data the model has never seen:
+
+1. Evaluate the final epoch-42 weights on the **80-clip video set** (DONE, new model wins, see above) and the **D-Fire test set** (4,302 images; fair for both models; TO DO). Keep the old model unless the video result improves. (If a FASDD number is quoted anywhere, label it in-distribution and do not compare it with the old model.)
+2. If the new model wins, copy its `best.pt` to `models/best.pt` (keep the old one as `models/best_dfire_only.pt`). **DONE 16 December:** `models/best.pt` is now the epoch-42 model (identical weights to the tested `best_epoch42.pt`); the old D-Fire-only model is `models/best_dfire_only.pt`. The D-Fire test-set comparison is still to do and should be run with `best_dfire_only.pt` as the baseline.
+3. Motion-feature classifier on the new detections (persistence, drift, flicker; the probe showed persistence separates events from normal footage at the median, box growth does not). ConvLSTM only after a few hundred labelled clips exist.
+4. Optional second detector round with the Pyro-SDIS hard negatives (1,634 false-positive images) if false alarms stay the weak spot.
+5. Unpack FIRESENSE (`~/data/raw/firesense`, CC BY 4.0) only when the server is idle; it has more labelled video.
+
+## Detector and evaluation plan (14 December)
+
+- [x] Score every preset on cached detections (`scripts/eval_presets.py`).
+- [x] Download FASDD_CV (3.4 GB, CC BY 4.0) to the B200 and fine-tune on D-Fire plus FASDD (42 epochs, results in `~/runs/b200/full`). It is judged on the 80-clip video evaluation and the D-Fire test set (not on FASDD, which is now training data). Keep the old model unless the video result improves. Epoch 22: video result better (see the interim test above); epochs 29 to 42 still running.
+- [ ] Tell Krishna that the `KJ` clips duplicate MIVIA set 1 and that `lookalike` is the same footage labelled `smoke`. Fix or drop `labels_kj.csv`.
+- [ ] Collect real normal footage (kitchens, offices, steam, vehicles, sunlight), at least a few hours, and mark onset times by hand so time to detection is exact (the 53 positive clips already have estimated onsets in `data/labels/mivia_onsets.csv`).
+- [ ] Build the motion-feature check (box growth, drift, flicker over time) on the cached detections before attempting the ConvLSTM, which needs a few hundred labelled clips.
+- [ ] Add a "false alarm" button that feeds each camera's scene baseline and thresholds, and ignore zones the user can draw.
 
 ## New strategy (13 December): staged alerts, per-place settings, website
 
@@ -12,7 +111,7 @@ The product is now built around these rules (all in the working tree, nothing co
 
 - **Stages instead of six classes.** The model still says no event, smoke or fire. A `SeverityTracker` after the persistence gate gives a stage: Stage 1 when fire or smoke is confirmed, and one stage up each time the detection stays clearly bigger (smoke turning into fire is one step up). Maximum 3 stages (`severity.max_stage`). Every step up sends a phone alert. Stage size comes from the detection box, which is a heuristic with no ground truth; it is not a measured severity.
 - **Questions before a camera is connected.** Place, indoors or outdoors, whether flame or smoke is part of normal work, and how sensitive detection should be. `backend/decision/location_profile.py` turns the answers into the observation window, the thresholds and the stage at which a phone alarm is first sent (stage 1, or stage 2 where flame or smoke is routine, such as an outdoor parking area or a guard post).
-- **Places are grouped using Indian fire data.** Homes carry most recorded fires (4,028 of 7,566 in 2022, 53%; 3,585 of 5,971 in 2024, 60%), then cooking (23.6% of fire deaths in 2024), electrical faults, factories and storage, and commercial buildings (3 to 5%). India has no national figure for outdoor fires or schools, and the app says so. Every source, what it says and how far to trust it is in [RESEARCH_SOURCES.md](RESEARCH_SOURCES.md); all were used from search summaries, not read in full, and the NCRB table still needs opening. How the camera behaves per group is our own reasoning and is unvalidated.
+- **Places are grouped using Indian fire data.** Homes carry most recorded fires (4,028 of 7,566 in 2022, 53%; 3,585 of 5,971 in 2024, 60%), then cooking (23.6% of fire deaths in 2024), electrical faults, factories and storage, and commercial buildings (3 to 5%). India has no national figure for outdoor fires or schools, and the app says so. Every source, what it says and how far to trust it is in [DESIGN_AND_RESEARCH.md](DESIGN_AND_RESEARCH.md) section 5; all were used from search summaries, not read in full, and the NCRB table still needs opening. How the camera behaves per group is our own reasoning and is unvalidated.
 - **Learns its surroundings first.** When a camera connects it spends `scene_baseline.learning_sec` (20 s) learning. Still, smoke-like spots seen then are remembered and ignored afterwards (`backend/decision/scene_baseline.py`). Only smoke is learned; fire never is, and smoke that moves or grows is never ignored, so a fire during learning still alarms (checked with the fire demo clip). An admin can restart learning with **Learn again** (`POST /api/v1/streams/{id}/relearn`); do not do it with smoke in view.
 - **Detection is never switched off.** Thresholds stay between 0.35 and 0.70, the window is at least 3 frames, and a fire that keeps growing always reaches an alarm.
 - **Website.** Nine public pages on a white theme (`SiteLayout.tsx`, `Home.tsx`, `InfoPages.tsx`: Home, How it works, Solutions, Demo, About, Contact, Privacy, Terms, Login; the Contact form sends nothing); a five-camera demo of recorded clips (`Demo.tsx`); a demo login (`admin@gmail.com` / `admin` is admin with full access; any other Gmail address and password is a user who can only watch, view incidents and add devices); after sign-in the camera setup dialog opens, and the sidebar "Add device" (+) button adds more cameras.
@@ -21,7 +120,7 @@ Checked so far: 49 tests pass, the frontend builds, and in a browser a fire clip
 
 Still to do for this strategy:
 
-- [ ] **Finish the India research.** Open NCRB ADSI Table 1.11 (2022 to 2024), find an Indian source for outdoor fires and schools, and find real private-camera counts by sector. List in `docs/RESEARCH_SOURCES.md` section 5.
+- [ ] **Finish the India research.** Open NCRB ADSI Table 1.11 (2022 to 2024), find an Indian source for outdoor fires and schools, and find real private-camera counts by sector. List in `docs/DESIGN_AND_RESEARCH.md` section 5.
 - [ ] **Validate scene learning.** `scene_baseline` (20 s of learning, then still smoke-like spots are ignored) is tested only with a stand-in detector, on a clean clip and on one fire clip; no real footage of a wall being mistaken for smoke was available, so the first real test is your own camera. Check that it does not learn lingering smoke as background, and tune `learning_sec`, `min_seen_ratio` and `max_growth`. The offline evaluation (`model/eval/video_eval.py`) does not model it yet.
 - [ ] **Validate the presets.** Every value in `location_profiles` (window seconds, thresholds, growth factor, notify stage per place) is an unvalidated starting point. Test each place type on matching video, including negatives (parking exhaust, an outdoor bonfire, cooking, welding) and measure missed fires and false alarms per hour for each, then change the values.
 - [ ] **Validate the stage rule.** Check that "box area stays 1.3 to 1.5 times bigger (depending on the preset) for a set time" tracks real growth, and that stage never falls for a fire that is still burning. Needs clips with a labelled growth.
@@ -31,88 +130,16 @@ Still to do for this strategy:
 - [ ] Real sign-in. The demo login is a placeholder and must not be used for anything real.
 - [ ] Fix the existing lint error `react-hooks/purity` at `App.tsx` (`useRef(Date.now())`); it was in the code before this work.
 
-## Where we stopped (12 December)
+## Reference from the 12 December notes (still useful)
 
-Steps 1–3 are merged. Step 4 (measure what we have) is mostly done; the B200 runs are finished.
+Where things are on the B200 (full old notes in [archive/TODO_HISTORY_12-14Dec.md](archive/TODO_HISTORY_12-14Dec.md)):
 
-- D-Fire test of `models/best.pt`: smoke recall 0.79, fire recall 0.66. It beat `dfire_finetune` and `simuletic_finetune_v1`. The checkpoint was trained only on D-Fire (21,527 images, standard split), so MIVIA is a fair test.
-- Labels checked by eye: MIVIA 21 and 24 contain smoke, 31 is a normal office scene (red bag, no smoke). Only 30 and 31 are true negatives in the first set.
-- Set 1, MIVIA 31 videos (timing fixed, 14 fire, 15 smoke, 0.06 h of negatives): fire 11 of 14 under every rule; smoke 13 of 15 single frame, 11 of 15 fixed gate, 12 of 15 auto gate.
-- Why clips were missed: 06 (fire peaks at 0.51, threshold 0.55) and 29 (smoke peaks at 0.44, threshold 0.50) fall just under the thresholds. 13 is weak (0.34 in 2 frames), 02 is 4 s with nothing, 24 is invisible to the model (0.00, bright backlit corridor).
-- Set 2, MIVIA pos/neg folders (11 fire, 13 smoke, 25 negatives = 14.8 min = 0.25 h), thresholds 0.55 fire / 0.50 smoke:
-
-  | Rule | Fire | Smoke | False alarms per hour (95% CI) | Precision | Recall |
-  | --- | --- | --- | --- | --- | --- |
-  | Single frame | 11/11 | 11/13 | 77 (46–120) | 0.76 | 0.92 |
-  | Gate, fixed thresholds | 9/11 | 10/13 | 4 (0.05–23) | 0.95 | 0.79 |
-  | Gate, auto thresholds | 9/11 | 11/13 | 24 (9–53) | 0.80 | 0.83 |
-
-- Lower thresholds (0.45 fire / 0.40 smoke) were tried and are not worth it: they recover about one clip but raise false alarms (fixed gate 4 to 16 per hour, single frame 77 to 146 per hour). Keep 0.55 / 0.50.
-- Detector speed: 17.5 ms per frame at 640 px on the B200.
-- Do not quote: "0 false alarms" on set 1 (only 4 minutes of negatives, range 0 to 58 per hour), and the Krishna set `labels_KJ.csv` (the same 31 MIVIA videos renamed, so its 17 "look-alike" clips are mostly real smoke).
-- Caveats: only 14.8 minutes of negatives, public clips, not our cameras. Time to detection is not measured because no clip has an onset time.
-
-### Resume here (written the evening of 12 December)
-
-Hold an alert longer: the tool is written but the value is not chosen. `scripts/eval_videos.py --cooldowns 4,8,12,20,30` runs the detector once and re-scores the same detections at each hold time, printing detections, false alarms per hour and alerts per detected video (1.00 means one alert per event). `video_eval.py` gained `alert_count` and `sweep_cooldowns`; 28 tests pass. It is not committed or on GitHub yet. The 44 alerts across the 15 smoke clips (single frame: 316) show one event is being split into many.
-
-Where things are on the B200 (no access for a while):
-
-- `~/cctv-fix` is a clean clone of the fork's `main` (0fd49fe) with the timing fix. Pull before using: `git pull --ff-only`. The sweep needs the commit that adds `--cooldowns`.
-- Model: `/home/labuser-AI-12/cctv-fire-vision/models/best.pt` (md5 `c326c12beb4c291d0d374b4697b52546`). Use only its path; that repo has an unfinished merge.
-- Set 1 videos: `~/data/raw/staging/converted_mp4/mivia_fire_01.mp4` to `_31.mp4`. Set 2 videos: `~/data/raw/staging/mivia_smoke_fire_raw` and `mivia_smoke_smoke_raw`, each with `pos/` and `neg/` (`.avi`). UniDataPro: `~/data/raw/unidpro` (12 clips; the licence says do not share or commit them).
-- Labels exist only on the B200, in `~/cctv-fix/mivia/`: `labels_mivia.csv` (set 1, with 21 and 24 as smoke) and `labels_m2.csv` (set 2: `pos` by folder, `neg` as normal). Rebuild them from the notes above if lost. The pos folders are labelled fire for `mivia_smoke_fire_raw` and smoke for `mivia_smoke_smoke_raw` by folder name only; that is unverified, though detection counts do not depend on it.
-- Old results are in `~/cctv-fix/outputs/` (`video_eval_v2.json`, `video_eval_m2.json`, `low_set1.json`, `low_set2.json`). They can be regenerated in minutes.
+- Set 1 videos: `~/data/raw/staging/converted_mp4/mivia_fire_01.mp4` to `_31.mp4`. Set 2 videos: `~/data/raw/staging/mivia_smoke_fire_raw` and `mivia_smoke_smoke_raw`, each with `pos/` and `neg/` (`.avi`). Labels: `~/cctv-fix/mivia/labels_mivia.csv` (set 1) and `labels_m2.csv` (set 2). Video-eval code is in `~/cctv-b200` (`scripts/eval_presets.py`, `eval_videos.py`).
 - Do not use `~/data/raw/video/labels_KJ.csv`: it is the same 31 MIVIA videos renamed.
-
-First thing back on the B200 (after the sweep code is merged):
-
-- [ ] `git pull --ff-only` in `~/cctv-fix`, then run both sets with `--cooldowns 4,8,12,20,30` (model, videos and labels as above) and pick the hold time that gives one alert per event without raising false alarms or losing detections
-- [ ] Set that value as `cooldown_frames` in `shared/configs/config.yaml` and rerun both sets to confirm
-- [ ] Test on FASDD
-
-Needs no GPU, can be done on the Mac or by hand:
-
-- [ ] Commit the sweep code, open the PR into Krishna's `Meet`, and ask him to merge PR #32 first (use a merge commit, not squash)
-- [x] Add Krishna's `SmokeMotionCheck` to the eval: `eval_videos.py` now applies it by default (`--no-smoke-motion` turns it off) and records `smoke_motion_filter` in the output JSON. Not yet run on real videos, so the earlier false alarm figures still describe the detector plus the gate only. **On the B200:** rerun both sets with and without the flag and compare.
-- [ ] Mark onset times for the 12 UniDataPro clips (preview sheets are in `~/Downloads/archive` on the Mac) and for the MIVIA clips, so time to detection can be measured
-- [ ] Record 30–60 minutes with no fire or smoke (kitchen, office, reflections, shiny furniture) on a phone, noting place and day, evening or night
-- [ ] Decide on the auto thresholds (24 false alarms per hour against 4 for the fixed gate; needs more negatives first)
-- [ ] Find where to download FASDD and plan the label conversion
-- [ ] Review the unused frontend stashes (`stash@{0}`, `stash@{2}`) and the `feat/console-wayfind-ui` branch, then delete what is not needed
-- [ ] Delete the merged `eval-command` branch on the fork
-
-Done:
-
-- [x] Fix timing in `eval_videos.py` for AVI files with dropped frames (now uses container timestamps; video 22 reads as 900.8 s)
-- [x] Check the labels of MIVIA 21, 24 and 31 by eye
-- [x] Measure false alarms on 14.8 minutes of true negatives (set 2)
-
-Files: MIVIA originals (set 1) are in `~/Downloads/mivia_check` on Meet's Mac.
-
-## Already done, and whether it is correct
-
-The table below is the audit of commit `d40293e`, kept for the record; several rows have since been fixed (see the ticked items in the next section, and the "New strategy" section above). 49 tests pass now, but several parts still behave wrongly in ways the tests don't check.
-
-| Part | Verdict | What was found |
-| --- | --- | --- |
-| YOLO11s detector trained on D-Fire (50 epochs, 640 px) | Done | Validation: precision 0.78, recall 0.71, mAP@50 0.78, mAP@50:95 0.46. D-Fire test (4,302 images): smoke precision 0.82, recall 0.79, mAP@50 0.83, mAP@50:95 0.52; fire precision 0.71, recall 0.66, mAP@50 0.71, mAP@50:95 0.38. Per-condition scores still needed. |
-| Class numbering | Wrong | The model uses 0 = smoke, 1 = fire. The config and guides say the reverse. |
-| 3-of-5 alert rule | Partly right | Fire, smoke, fire in three frames raises a fire alert, wherever each box is. An alert stays on for 8 empty frames. |
-| Auto-adjusting thresholds (on by default) | Partly right | Low scores raise the threshold. In a simulated slow smoke build-up, the first alert came at 51 s, against 31 s with fixed thresholds. |
-| Precision, recall, F1, false positive rate, false alarms per hour | Right | Formulas and tests are sound. Nothing has been measured with them yet. |
-| Time-to-detection formula | Partly right | An alert raised before smoke starts gives a negative time. It should count as a false alarm. |
-| 8-frame window builder | Right, unused | No pipeline calls it. |
-| ConvLSTM model | Shell only | Output shape is correct. It is untrained, unused and has no training code. |
-| Feature size setting | Wrong | Config expects 256 channels. The small-object layer (P3) gives 128; the next (P4) gives 256. |
-| Model loading in the API | Wrong | Only looks in `outputs/weights/`. With the model in `models/best.pt`, the API starts in mock mode and detects nothing. |
-| Live camera processing | Partly right | Cameras now share the model safely. Failed cameras are still dropped silently, and no evidence is saved. |
-| Inference API | Wrong | Ignores the frames sent, returns made-up boxes and motion values, and trusts scores from any caller. |
-| Settings endpoint (`/api/v1/config`) | Wrong | Anyone who can reach the API can change thresholds or redirect notifications. |
-| Webhook notification | Partly right | Sends once. Failures are ignored, with no retry or log. |
-| Docker setup | Wrong (from reading the files) | The model in `models/` is neither copied nor mounted, so the container would run without it. Not built or run. |
-| Command-line video detection | Not tested | Saves snapshots, but uses its own fixed thresholds and 3 frames per second, not 2. |
-| Evaluation command (`run_eval.py`) | Shell only | Checks the config and stops. |
+- Do not quote "0 false alarms" from set 1 (only 4 minutes of negatives, range 0 to 58 per hour). The 80-clip test has 18.6 minutes of negatives, still too little for a general claim.
+- Hold-time sweep not done yet: `scripts/eval_videos.py --cooldowns 4,8,12,20,30` re-scores one detector run at each hold time; pick one that gives one alert per event, then set `cooldown_frames` in `shared/configs/config.yaml`.
+- Open housekeeping: commit the sweep code and open the PR into Krishna's `Meet` branch (merge commit, not squash); review the unused frontend stashes and the `feat/console-wayfind-ui` branch; delete the merged `eval-command` branch on the fork; record 30 to 60 minutes of normal footage on a phone.
+- Old detector numbers (D-Fire-only model): MIVIA set 1, fire 11 of 14, smoke 11 to 13 of 15; set 2 fixed gate 4 false alarms per hour (95% range 0.05 to 23), auto gate 24 per hour. Lower thresholds (0.45/0.40) were not worth it.
 
 ## Fixes to existing code
 
@@ -220,7 +247,7 @@ The lack of labelled video is the largest risk: still images can't train the tem
 - [ ] False alarms per hour, with its confidence range
 - [ ] Detection delay from the marked start time
 - [ ] Compare three setups: detector alone, plus attention and ConvLSTM, plus the false alarm check
-- [ ] Train on D-Fire, test on FASDD
+- [ ] Train on D-Fire, test on FASDD (only for the OLD D-Fire-only model; the new model trains on FASDD, so this cross-dataset claim cannot be made for it)
 
 ## Planned after spatial attention and ConvLSTM
 
@@ -267,7 +294,7 @@ Further reading:
 | 7 | Comparison, condition, place, cross-dataset, speed tests | **Partial** | D-Fire and MIVIA tests and speed (17.5 ms) done. Fog, rain, night, per-place and cross-dataset tests not done. |
 | 8 | Harden against camera and notification failures | **Partial** | Phone alert not tested end to end; no per-camera auth. |
 
-Done since the last update: 5-camera demo filled, white nine-page site, place groups rebuilt from Indian fire data, scene learning with a Learn again button, 72 tests passing, research sources written up in [RESEARCH_SOURCES.md](RESEARCH_SOURCES.md).
+Done since the last update: 5-camera demo filled, white nine-page site, place groups rebuilt from Indian fire data, scene learning with a Learn again button, 72 tests passing, research sources written up in [DESIGN_AND_RESEARCH.md](DESIGN_AND_RESEARCH.md) section 5.
 
 Next, in order: (1) try scene learning on a real wall; (2) open NCRB Table 1.11 and replace summary figures with exact ones; (3) collect Indian footage; (4) only then plan step 4.
 

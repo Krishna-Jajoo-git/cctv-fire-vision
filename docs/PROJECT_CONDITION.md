@@ -1,6 +1,6 @@
 # True Project Condition — `cctv-fire-vision`
 
-**Snapshot date:** 2026-12-13
+**Snapshot date:** 2026-12-16 (test and build results in section 2 are from 13 December and have not been rerun)
 **Repository state:** `main` plus uncommitted work (staged alerts, per-place settings, website). Nothing from this round is committed or pushed.
 **Purpose:** What actually runs today, what is a stub, what is broken, and what is missing.
 
@@ -12,7 +12,7 @@
 
 What works end to end today:
 
-- **Detection.** `models/best.pt` (YOLO11s trained on D-Fire; class 0 = smoke, class 1 = fire) runs on USB, RTSP, phone and video-file sources through `CameraWorker`.
+- **Detection.** `models/best.pt` (YOLO11s, fine-tuned on D-Fire + FASDD, swapped in on 16 December; class 0 = smoke, class 1 = fire) runs on USB, RTSP, phone and video-file sources through `CameraWorker`.
 - **Confirmation.** `PersistenceGate` (N-of-M window with hysteresis and cooldown, one per camera) and `SmokeMotionCheck` (drops smoke that never moves).
 - **Stages.** `SeverityTracker` gives Stage 1 on confirmation and one stage up each time the detection stays clearly bigger, to a maximum of 3. Each step up creates an alert event for the phone webhook.
 - **Per-place settings.** The camera onboarding answers (place, indoors/outdoors, routine flame or smoke, sensitivity) are turned into the window, thresholds, growth factor and first-alarm stage by `backend/decision/location_profile.py`. Detection can never be switched off by an answer.
@@ -53,7 +53,7 @@ Observed on 2026-12-13 on macOS (CPU):
 | Persistence gate | `backend/decision/persistence_gate.py` | **Working**, with open issues | Auto-threshold can delay faint fires; hysteresis has no floor ([PROBLEMS.md](PROBLEMS.md) #1, #5). |
 | Glare filter | `backend/decision/smoke_motion.py` | **Working**; effect unmeasured | Live and in the eval. |
 | Location profiles | `backend/decision/location_profile.py` | **Working**; values unvalidated | Tested for clamps (detection never off). |
-| Research sources | `docs/RESEARCH_SOURCES.md`, `frontend/my-app/src/places.ts` | **Written; figures unchecked** | Indian fire data by place and camera-market notes, all from search summaries; NCRB Table 1.11 not yet opened. |
+| Research sources | `docs/DESIGN_AND_RESEARCH.md`, `frontend/my-app/src/places.ts` | **Written; figures unchecked** | Indian fire data by place and camera-market notes, all from search summaries; NCRB Table 1.11 not yet opened. |
 | Scene learning | `backend/decision/scene_baseline.py` | **Working**; unvalidated on real wall footage | 20 s learning, then still smoke-like spots are ignored; fire and moving or growing smoke never are. Tested with a stand-in detector and a real fire clip. |
 | Severity stages | `backend/decision/severity.py` | **Working**; rule is a heuristic | No labelled growth data. |
 | FastAPI backend | `backend/api/` | **Working** | Connect route takes optional onboarding answers; stream info and alerts carry `stage`. Settings endpoint is global and has no login. |
@@ -72,7 +72,13 @@ All from public data, not our cameras (details in [TODO.md](TODO.md)):
 - MIVIA set 1 (31 videos): fire found in 11 of 14, smoke in 11 to 13 of 15 depending on the rule.
 - MIVIA set 2 (14.8 minutes of true negatives): fixed-threshold gate gave 4 false alarms per hour (95% range 0.05 to 23), recall 0.79.
 
-Not measured: the effect of the glare filter, time to detection, behaviour in fog, rain or low light, any of the new per-place presets, and the stage rule.
+**Added on 14 December (B200):**
+
+- FASDD_CV test set, `models/best.pt`: mAP50 0.600 (smoke 0.464, fire 0.736). D-Fire test set: mAP50 0.772.
+- 80 unique video clips (the earlier 114 included 34 duplicate copies), `balanced/normal` preset: recall 0.75, precision 0.98, median time to detection 2.4 s (mean 7.8 s), 13 of 53 events missed. Onset times are estimated (see `data/labels/mivia_onsets.csv`).
+- **Retraining finished, 42 of 42 epochs on 16 December** (D-Fire + FASDD, validation mAP50 0.811 on a 4,000-image mix; smoke 0.861, fire 0.762). On the 80 video clips the final weights beat the old model on every preset (`balanced/normal`: recall 0.77 to 0.92, false alarms 3.2 to 0.0 per hour, missed 12 to 4). The D-Fire test-set check is still to do. `models/best.pt` is now the new epoch-42 model (swapped in on 16 December); the old model is kept as `models/best_dfire_only.pt`. FASDD is not used for testing because the new model trains on it. Details and resume steps are in [TODO.md](TODO.md).
+
+Not measured: the effect of the glare filter, behaviour in fog, rain or low light, any of the new per-place presets, and the stage rule.
 
 ---
 

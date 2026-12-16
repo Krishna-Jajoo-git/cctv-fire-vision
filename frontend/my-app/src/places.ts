@@ -7,7 +7,7 @@
  * "Accidental Deaths and Suicides in India", reported through news and data sites, plus
  * a few studies). Where no Indian figure was found, the text says so instead of using
  * foreign data. How the camera then behaves is the project's own reasoning and is an
- * unvalidated starting point, not a measured result. Full list: docs/RESEARCH_SOURCES.md.
+ * unvalidated starting point, not a measured result. Full list: docs/DESIGN_AND_RESEARCH.md.
  */
 export interface PlaceGroup {
   /** Key the backend maps to a preset (`location_profiles.place_to_preset`). */

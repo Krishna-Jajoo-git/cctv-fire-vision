@@ -33,3 +33,13 @@
 ## Detail on problem 9 (kept for the design reasoning)
 
 A single RGB frame cannot tell soft specular glare from diffuse grey smoke. Fixes to avoid, because they cost recall on faint, early smoke (which scores about 0.32 to 0.45): blindly raising the smoke threshold, and demanding strong upward optical flow on every frame. Safer options: a two-tier check where borderline smoke must show some change inside the box, suppression of an identical box that repeats with no pixel change, and glare hard negatives in training.
+
+## Data and evaluation findings (14 December)
+
+Found while scoring every place preset on the B200 server. Re-checkable with `scripts/eval_presets.py`.
+
+- **The KJ video set adds no new footage.** All 14 `KJ_fire_*` clips are copies of `mivia_fire_01` to `14`, and all 17 `KJ_lookalike_*` clips are copies of `mivia_fire_15` to `31`. The source is in the `source_group` column of `labels_KJ.csv`. The same footage is labelled `smoke` (15 clips) and `normal` (2 clips) in `labels_mivia.csv`, but `lookalike` in the KJ file. Most of the 17 clips show real smoke (a mountain plume, a smoke wisp, smoke by a dumpster), so the apparent 49 false alarms per hour came from wrong labels, not from the detector. Judged by eye from one frame per clip.
+- **Counting the KJ set twice inflated the positives.** On the 80 unique clips (53 positives: 25 fire, 28 smoke; 27 negatives, 18.6 minutes) the balanced preset gives recall 0.77 and 1 false alarm. The detector's real weak point is missed events: recall stays near 0.80 to 0.82 whatever the preset, and the strict presets (`tolerant`, `outdoor`) miss 18 to 23 of 53.
+- **Too little negative footage.** 18.6 minutes with no alarms only rules out rates above about 10 per hour. Presets cannot be tuned for false alarms until there is far more normal footage.
+- **The detector generalises poorly to new smoke.** `best.pt` scores mAP50 0.77 on the D-Fire test set (smoke 0.83, fire 0.71) but 0.60 on the FASDD test set (smoke 0.46, fire 0.74).
+- **FASDD uses the opposite class order** (0 fire, 1 smoke) to D-Fire and this project (0 smoke, 1 fire). Swap the ids before merging. Ultralytics resolves symlinked image folders back to the original folder and reads its labels, so use hard links (`cp -al`) for the images, not symlinks.

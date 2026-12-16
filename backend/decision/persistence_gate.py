@@ -52,6 +52,7 @@ class PersistenceGate:
         n_of_m_window: int = 5,
         cooldown_frames: int = 6,
         hysteresis_delta: float = 0.10,
+        sustain_floor: float = 0.30,
         require_physics_agreement: bool = False,
         auto_threshold: bool = False,
         min_fire_threshold: float = 0.35,
@@ -62,6 +63,8 @@ class PersistenceGate:
 
         Args:
             min_box_iou: Overlap two boxes need to count as the same place.
+            sustain_floor: Lowest threshold an active alert can be held at, so the
+                hysteresis offset never drops the sustain threshold toward zero.
                 Other arguments mirror ``decision_gate`` in ``config.yaml``.
         """
         if not (0.0 <= min_box_iou <= 1.0):
@@ -81,6 +84,7 @@ class PersistenceGate:
         self.n_of_m_window = n_of_m_window
         self.cooldown_frames = cooldown_frames
         self.hysteresis_delta = hysteresis_delta
+        self.sustain_floor = sustain_floor
         self.require_physics_agreement = require_physics_agreement
         self.auto_threshold = auto_threshold
         self.min_fire_threshold = min_fire_threshold
@@ -212,8 +216,10 @@ class PersistenceGate:
         # Apply hysteresis offset when already alerting to prevent rapid on/off chatter.
         base_fire, base_smoke = self.effective_thresholds()
         offset = self.hysteresis_delta if self._is_active_alert() else 0.0
-        fire_thr = max(0.0, base_fire - offset)
-        smoke_thr = max(0.0, base_smoke - offset)
+        # The floor keeps the sustain threshold from sliding toward zero, but never
+        # raises it above the normal threshold.
+        fire_thr = min(base_fire, max(self.sustain_floor, base_fire - offset))
+        smoke_thr = min(base_smoke, max(self.sustain_floor, base_smoke - offset))
 
         fire_hit = evidence.fire_score >= fire_thr
         smoke_hit = evidence.smoke_score >= smoke_thr

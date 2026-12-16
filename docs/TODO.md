@@ -8,6 +8,8 @@ Uncertainty estimation and calibration belong to the revised version, so they ar
 
 ## STATUS ON 16 DECEMBER, AND HOW TO RESUME (read this first)
 
+**Checkpoint (16 December): nothing of ours is running on the B200 or the Mac.** Plan: light work on the Mac today, heavy jobs (full-hour scene replay, hard-negative round, attention block, re-verification, export) on the B200 tomorrow. The split, order and time estimates are in [PROJECT_PROGRESS.md](PROJECT_PROGRESS.md) under "Checkpoint".
+
 **Nothing is committed or pushed.** The user asked to hold everything and make one single commit later (see AGENTS.md section 1.1; Krishna's squash merges are what cause the ahead/behind mismatch, so ask for a merge commit).
 
 ### Detector retraining on the B200 (FINISHED: 42 of 42 epochs on 16 December)
@@ -53,6 +55,45 @@ Same 80 unique clips and presets as the interim test. **The final model wins and
 
 Caution: 27 normal clips (about 18.6 minutes) is too little normal footage to claim "zero false alarms" in general; more real normal footage is still needed. Server file: `~/cctv-b200/outputs/new_epoch42_eval.json`.
 
+### D-Fire test set: DONE on 16 December (4,302 images, held out from both models)
+
+| | Precision | Recall | mAP50 | mAP50-95 | Smoke AP50 | Fire AP50 |
+|---|---|---|---|---|---|---|
+| Old (D-Fire only) | 0.770 | 0.726 | 0.772 | 0.448 | 0.833 | 0.711 |
+| **New (epoch 42)** | **0.812** | **0.759** | **0.826** | **0.501** | **0.866** | **0.787** |
+
+The new model is better on every number, including fire (the weaker class): fire recall 0.659 to 0.713, fire AP50 0.711 to 0.787. So adding FASDD did not hurt D-Fire; it helped. The old row reproduces the documented figures exactly, so the comparison is sound. Script: `val_dfire_both.py` on the server (`~/cctv-b200`), log `~/data/logs/val_dfire_both.log`.
+
+### Normal-footage test, 16 December: 5.12 hours of real surveillance video (UCF-Crime normal clips)
+
+Source: the 120 normal videos of UCF-Crime from a public Hugging Face mirror (`shahadalll/UCF-crime-binary`; 119 readable, 5.12 hours). It is research data with no licence label on the mirror: use for evaluation only, never commit or redistribute it. Scripts: `scripts/download_ucf_normal.sh` and `scripts/run_ucf_normal_eval.sh` (run on the B200); data in `~/data/raw/ucf_normal`, results in `~/cctv-b200/outputs/ucf_{old,new}_eval.json`. None of this footage was used in training. This is 16 times more normal footage than the 18.6 minutes used before.
+
+| Preset | Old model false alarms/h (95% range) | New model false alarms/h (95% range) |
+|---|---|---|
+| balanced/normal | 34.2 (29.3 to 39.6) | **3.1** (1.8 to 5.1) |
+| balanced/high | 48.8 (43.0 to 55.3) | **8.6** (6.2 to 11.5) |
+| tolerant/normal | 11.1 (8.4 to 14.4) | **0.6** (0.1 to 1.7) |
+| outdoor/normal | 5.5 (3.6 to 7.9) | **0.2** (0.0 to 1.1) |
+
+- The new model cuts false alarms about 11 times on balanced/normal. This is the stronger false-alarm result for the report, and it corrects the earlier "0 false alarms" from only 18.6 minutes (the true rate is about 3 per hour at the default setting).
+- **Concentrated:** 15 of the 16 new-model false alarms on balanced/normal come from one 60-minute clip (`Normal_Videos_935`, a shopping-mall camera, repeated smoke detections at about 0.69 on what is probably the glossy floor or lit screens). The other 118 clips give 1 alarm in about 4 hours. Raw detections on all this footage: 752 smoke boxes, 28 fire boxes, so false alarms are mostly smoke look-alikes.
+- The offline evaluation does not use scene learning (ignores still smoke-like spots after 20 s), so the live system should do better on a static case like this. Not yet measured.
+- Gaps: this is ordinary normal footage, not steam, cooking or glare hard negatives; no fire look-alike datasets were found with a clear licence. Pexels and Pixabay (free licence, API key needed) would be the source for those.
+- FIRESENSE was checked and is byte-identical to the MIVIA set 2 clips already used (49 of 49 by checksum), so it adds no new data.
+
+### Scene learning on the mall clip, 16 December: no effect (`scripts/replay_scene_learning.py`)
+
+Replayed the first 25 minutes of `Normal_Videos_935` (the clip with 15 of the 16 new-model false alarms) through the live camera logic (static-glare filter, then scene learning, then the gate), on the Mac CPU. `balanced/normal`: 5 false alarms in 25 minutes (12 per hour) **with and without scene learning**; scene learning learned **0 background spots**. `tolerant/normal`: 0 either way. Why: scene learning only remembers a spot that shows up in at least 50% of the 20 s of learning frames and stays motionless in 80% of them (`scene_baseline` in `config.yaml`). The mall detections are intermittent (about 10% of frames, with people moving through), so they never qualify. So the feature as configured does not cover intermittent false detections; the tolerant preset does. Not tuned: changing `min_seen_ratio` or `learning_sec` against this one clip would overfit the test set. Possible fixes to try only with other footage: learn continuously instead of only in the first 20 s, or add user-marked ignore zones (already on the missing-features list). Only 25 of 60 minutes were replayed; a full-hour replay on the B200 would need the current code copied there (about 8 to 10 minutes).
+
+### Speed benchmark and hard-negative round, 16 December (B200)
+
+- **Speed (`scripts/bench_speed.py`):** final model on the B200, end to end including pre- and post-processing. One 8-frame window: **8.7 ms** median at fp32, **6.1 ms** at fp16 (worst 16 ms), against the project target of under 80 ms. One frame: 3.9 ms. Limits: this is a datacentre GPU, not edge hardware; on this Mac's CPU a frame takes about 71 ms, so an 8-frame window would take about 570 ms and miss the target. Not tested on a Jetson or other edge device.
+- **Hard-negative round: NOT run, deliberately.** `scripts/mine_hardneg.py` mined false-positive frames from the 89 UCF-Crime *train* clips and found only 31 (the false alarms are concentrated in test clip `Normal_Videos_935`, which must stay out of training to keep the test clean). Training on 31 frames plus ordinary quiet frames would not fix the mall-camera case. Revisit when the Pexels or Pixabay hard negatives (steam, cooking, glare) are collected. The mined set and the prepared `train_hardneg.py` are on the server (`~/data/processed/ucf_hardneg`, `~/cctv-b200/train_hardneg.py`).
+
+### Time to detection, recomputed 16 December (current `data/labels/mivia_onsets.csv`)
+
+`scripts/eval_presets.py --onsets data/labels/mivia_onsets.csv` now applies the onset estimates to cached detections. Only 23 of the 53 positive clips have an event that starts after the first frame (the rest have onset 0, so delay is meaningless). `balanced/normal`: old model detects 11 of those 23, new model 18; on the 11 both detect, median delay **18.5 s to 8.7 s** (mean 22.2 s to 17.7 s). Normal clips with any alert: old 1, new 0. Two cautions: (1) the earlier "median 2.4 s" for the old model could not be reproduced with the current onsets file, so do not quote it; (2) the onsets are estimated from sampled frames (for example `mivia_fire_14` is set to 215 s), so the new model shows 6 "false alarms" that are alerts shortly before an estimated onset in positive clips, not alerts on normal footage. Treat delay and false-alarm figures that use these onsets as rough until onsets are hand-checked.
+
 ### Interim video test: DONE on 16 December (epoch-22 model against the old model)
 
 Same 80 unique clips (MIVIA set 1 plus set 2; the 31 `KJ_*` copies left out), same labels, same presets. The new model is better on every one of the 18 preset/sensitivity variants (recall higher, false alarms equal or lower).
@@ -90,11 +131,12 @@ Question it answers: is the epoch-21 model already better than the old `models/b
 
 **Decision on 16 December: FASDD is not used for testing.** The new model trains on FASDD, so a FASDD test would be in-distribution for it and cannot be compared with the old model's 0.600 (which was a cross-dataset result). Final testing uses only data the model has never seen:
 
-1. Evaluate the final epoch-42 weights on the **80-clip video set** (DONE, new model wins, see above) and the **D-Fire test set** (4,302 images; fair for both models; TO DO). Keep the old model unless the video result improves. (If a FASDD number is quoted anywhere, label it in-distribution and do not compare it with the old model.)
+1. Evaluate the final epoch-42 weights on the **80-clip video set** (DONE, new model wins, see above) and the **D-Fire test set** (4,302 images; fair for both models; DONE 16 December, new model wins, see below). Keep the old model unless the video result improves. (If a FASDD number is quoted anywhere, label it in-distribution and do not compare it with the old model.)
 2. If the new model wins, copy its `best.pt` to `models/best.pt` (keep the old one as `models/best_dfire_only.pt`). **DONE 16 December:** `models/best.pt` is now the epoch-42 model (identical weights to the tested `best_epoch42.pt`); the old D-Fire-only model is `models/best_dfire_only.pt`. The D-Fire test-set comparison is still to do and should be run with `best_dfire_only.pt` as the baseline.
-3. Motion-feature classifier on the new detections (persistence, drift, flicker; the probe showed persistence separates events from normal footage at the median, box growth does not). ConvLSTM only after a few hundred labelled clips exist.
+3. Motion-feature classifier: **TRIED on 16 December, no measurable gain.** `model/temporal/motion_features.py` (11 window features) plus `scripts/eval_motion_classifier.py` (5-fold cross-validation by whole video, logistic regression and gradient boosting). Old detector: the persistence rule alone finds 39/53 events with 2/27 normal clips alerting; adding the classifier gives the same, or at threshold 0.9 one fewer false alarm for one fewer event. New detector: 48/53 events and 0/27 false alarms with the rule alone, identical with the classifier. Why: the persistence rule already separates real events (present in every frame, box overlap 0.87) from false detections (1 frame in 8, overlap about 0), and the new model leaves only 62 false-detection windows from 5 clips. Caveats: the baseline is a rule standing in for the real gate, and negatives are very few, so a classifier may still help once hard negatives (steam, cooking, glare) are collected. `fire_share` was dropped because every false detection was class fire (a shortcut). Do not wire it into the live pipeline. ConvLSTM only after a few hundred labelled clips exist.
 4. Optional second detector round with the Pyro-SDIS hard negatives (1,634 false-positive images) if false alarms stay the weak spot.
-5. Unpack FIRESENSE (`~/data/raw/firesense`, CC BY 4.0) only when the server is idle; it has more labelled video.
+5. ~~Unpack FIRESENSE~~ Checked 16 December: its 49 videos are byte-identical to MIVIA set 2 already in use, so it adds no data.
+6. **QUEUED FOR LATER (decided 16 Dec): Pexels (or Pixabay) hard negatives.** Needs a free API key from the user (https://www.pexels.com/api/). Search steam, cooking, chimney smoke, fog and glare clips, download them to the B200, test false alarms, and use them for the hard-negative round. Free licence for any use; the API terms ask for a link to Pexels, so credit it in any public release.
 
 ## Detector and evaluation plan (14 December)
 
@@ -102,7 +144,7 @@ Question it answers: is the epoch-21 model already better than the old `models/b
 - [x] Download FASDD_CV (3.4 GB, CC BY 4.0) to the B200 and fine-tune on D-Fire plus FASDD (42 epochs, results in `~/runs/b200/full`). It is judged on the 80-clip video evaluation and the D-Fire test set (not on FASDD, which is now training data). Keep the old model unless the video result improves. Epoch 22: video result better (see the interim test above); epochs 29 to 42 still running.
 - [ ] Tell Krishna that the `KJ` clips duplicate MIVIA set 1 and that `lookalike` is the same footage labelled `smoke`. Fix or drop `labels_kj.csv`.
 - [ ] Collect real normal footage (kitchens, offices, steam, vehicles, sunlight), at least a few hours, and mark onset times by hand so time to detection is exact (the 53 positive clips already have estimated onsets in `data/labels/mivia_onsets.csv`).
-- [ ] Build the motion-feature check (box growth, drift, flicker over time) on the cached detections before attempting the ConvLSTM, which needs a few hundred labelled clips.
+- [x] Build the motion-feature check (box growth, drift, flicker over time) on the cached detections before attempting the ConvLSTM. Done 16 December; it adds nothing over the persistence gate on current data (see the order of work above). Revisit when hard negatives exist.
 - [ ] Add a "false alarm" button that feeds each camera's scene baseline and thresholds, and ignore zones the user can draw.
 
 ## New strategy (13 December): staged alerts, per-place settings, website
@@ -125,10 +167,10 @@ Still to do for this strategy:
 - [ ] **Validate the presets.** Every value in `location_profiles` (window seconds, thresholds, growth factor, notify stage per place) is an unvalidated starting point. Test each place type on matching video, including negatives (parking exhaust, an outdoor bonfire, cooking, welding) and measure missed fires and false alarms per hour for each, then change the values.
 - [ ] **Validate the stage rule.** Check that "box area stays 1.3 to 1.5 times bigger (depending on the preset) for a set time" tracks real growth, and that stage never falls for a fire that is still burning. Needs clips with a labelled growth.
 - [ ] Replace the demo fire clip: `cam-fire.mp4` is an outdoor forest fire with a third-party "UltimateChase.com" watermark, and the MIVIA licence is not confirmed. Use a clip we may publish. CAM-04 and CAM-05 now play later, cropped segments of the same two MIVIA lab recordings as CAM-01 and CAM-02 (real detector: nothing found); replace them with footage of other rooms when available.
-- [ ] Test the phone alert end to end: each stage rise calls the webhook, but it has only been checked up to the alert event.
+- [x] Phone alert tested end to end on 16 December with a local listener: the fire clip produced a POST `ALERT [CAM-01] FIRE (conf=0.70, duration=5s)`. The body is plain text with ntfy-style `Title` and `Priority` headers; the message now also carries the stage number. Not yet tried against a real phone service.
 - [ ] Per-camera settings: the Settings tab and `PATCH /api/v1/config` still change every camera at once and have no login.
 - [ ] Real sign-in. The demo login is a placeholder and must not be used for anything real.
-- [ ] Fix the existing lint error `react-hooks/purity` at `App.tsx` (`useRef(Date.now())`); it was in the code before this work.
+- [x] Lint error `react-hooks/purity` at `App.tsx`: already clean on 16 December (`npm run lint` passes).
 
 ## Reference from the 12 December notes (still useful)
 

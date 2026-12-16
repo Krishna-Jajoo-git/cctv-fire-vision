@@ -136,6 +136,7 @@ class StreamManager:
             try:
                 body = (
                     f"ALERT [{alert.stream_id}] {alert.state.value.upper()} "
+                    f"stage {alert.stage} "
                     f"(conf={alert.confidence:.2f}, duration={alert.alarm_duration_sec}s)"
                 ).encode("utf-8")
                 req = urllib.request.Request(

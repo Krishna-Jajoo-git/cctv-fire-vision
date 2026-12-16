@@ -33,9 +33,9 @@ Observed on 2026-12-13 on macOS (CPU):
 | Check | Command | Result | Caveat |
 | :--- | :--- | :--- | :--- |
 | Config validation | `.venv/bin/python run_eval.py --config shared/configs/config.yaml --dry-run` | Passed (`seed=42`) | Checks the config only; it does not evaluate anything. |
-| Tests | `.venv/bin/python -m pytest -q` | **72 passed** | Includes 21 for severity, profiles and place groups, 13 for scene learning, 7 for the worker with learning, and an API test that connects a video with onboarding answers. |
+| Tests | `.venv/bin/python -m pytest -q` | **73 passed** (rerun 16 Dec) | Includes 21 for severity, profiles and place groups, 13 for scene learning, 7 for the worker with learning, and an API test that connects a video with onboarding answers. |
 | Frontend build | `npm run build` in `frontend/my-app` | Passed | `tsc -b` and Vite. |
-| Frontend lint | `npm run lint` | **1 error** | `react-hooks/purity` on `useRef(Date.now())` in `App.tsx`. It is in the committed code too. |
+| Frontend lint | `npm run lint` | **Clean** (16 Dec) | The earlier `react-hooks/purity` error is gone. |
 | Browser check | Chrome, manual | Homepage, Demo, Login, first-run setup dialog and one connected camera worked | One fire clip connected as an outdoor parking camera reached Stage 1 and did not raise the dashboard alarm, as designed for that place. Not checked: a second stage in the live dashboard, console errors, the phone webhook. |
 
 ---
@@ -50,7 +50,7 @@ Observed on 2026-12-13 on macOS (CPU):
 | Optical flow | `model/physics/optical_flow.py` | Stub | |
 | Frame extractor | `model/data/frame_extractor.py` | Stub | |
 | Sliding window | `model/data/sliding_window.py` | Implemented, unused live | |
-| Persistence gate | `backend/decision/persistence_gate.py` | **Working**, with open issues | Auto-threshold can delay faint fires; hysteresis has no floor ([PROBLEMS.md](PROBLEMS.md) #1, #5). |
+| Persistence gate | `backend/decision/persistence_gate.py` | **Working**, with open issues | Auto-threshold can delay faint fires; hysteresis has no floor ([PROBLEMS.md](PROBLEMS.md) #1 and #5 (fixed 16 Dec)). |
 | Glare filter | `backend/decision/smoke_motion.py` | **Working**; effect unmeasured | Live and in the eval. |
 | Location profiles | `backend/decision/location_profile.py` | **Working**; values unvalidated | Tested for clamps (detection never off). |
 | Research sources | `docs/DESIGN_AND_RESEARCH.md`, `frontend/my-app/src/places.ts` | **Written; figures unchecked** | Indian fire data by place and camera-market notes, all from search summaries; NCRB Table 1.11 not yet opened. |
@@ -76,7 +76,9 @@ All from public data, not our cameras (details in [TODO.md](TODO.md)):
 
 - FASDD_CV test set, `models/best.pt`: mAP50 0.600 (smoke 0.464, fire 0.736). D-Fire test set: mAP50 0.772.
 - 80 unique video clips (the earlier 114 included 34 duplicate copies), `balanced/normal` preset: recall 0.75, precision 0.98, median time to detection 2.4 s (mean 7.8 s), 13 of 53 events missed. Onset times are estimated (see `data/labels/mivia_onsets.csv`).
-- **Retraining finished, 42 of 42 epochs on 16 December** (D-Fire + FASDD, validation mAP50 0.811 on a 4,000-image mix; smoke 0.861, fire 0.762). On the 80 video clips the final weights beat the old model on every preset (`balanced/normal`: recall 0.77 to 0.92, false alarms 3.2 to 0.0 per hour, missed 12 to 4). The D-Fire test-set check is still to do. `models/best.pt` is now the new epoch-42 model (swapped in on 16 December); the old model is kept as `models/best_dfire_only.pt`. FASDD is not used for testing because the new model trains on it. Details and resume steps are in [TODO.md](TODO.md).
+- **Retraining finished, 42 of 42 epochs on 16 December** (D-Fire + FASDD, validation mAP50 0.811 on a 4,000-image mix; smoke 0.861, fire 0.762). On the 80 video clips the final weights beat the old model on every preset (`balanced/normal`: recall 0.77 to 0.92, false alarms 3.2 to 0.0 per hour, missed 12 to 4). D-Fire test set (4,302 held-out images): mAP50 0.772 to 0.826 for the new model (smoke 0.833 to 0.866, fire 0.711 to 0.787). `models/best.pt` is now the new epoch-42 model (swapped in on 16 December); the old model is kept as `models/best_dfire_only.pt`. FASDD is not used for testing because the new model trains on it. Details and resume steps are in [TODO.md](TODO.md).
+
+False alarms on 5.12 hours of normal UCF-Crime footage (16 Dec): old model 34.2 per hour, new model 3.1 per hour at `balanced/normal` (15 of 16 from one mall clip).
 
 Not measured: the effect of the glare filter, behaviour in fog, rain or low light, any of the new per-place presets, and the stage rule.
 

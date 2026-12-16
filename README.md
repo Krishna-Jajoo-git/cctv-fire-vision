@@ -6,6 +6,10 @@ It supplements certified fire detectors and alarms. It does not replace them.
 
 ---
 
+## Model weights
+
+Weights are not stored in git (`*.pt` is ignored). Download `best.pt` from the latest model release (`model-v2`: D-Fire + FASDD, https://github.com/meeta13-byte/cctv-fire-vision/releases/tag/model-v2) and save it as `models/best.pt`. The release page lists its SHA256; check it with `shasum -a 256 models/best.pt`. The earlier D-Fire-only model is release `model-v1`.
+
 ## What it does today
 
 1. **Detects** fire and smoke in each frame with a YOLO11s model fine-tuned on D-Fire and FASDD (`models/best.pt`, swapped in 16 December; the older D-Fire-only model is `models/best_dfire_only.pt`; class 0 = smoke, class 1 = fire).

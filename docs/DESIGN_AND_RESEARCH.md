@@ -59,7 +59,7 @@ Contents: 1 Vision and project rules, 2 Working rules for the code, 3 Roadmap, 4
 | 1 Core live pipeline | detector, `PersistenceGate`, FastAPI streaming, dashboard, glare filter | **Done** |
 | 1.5 Stability fixes | [PROBLEMS.md](PROBLEMS.md): #3, #6, #7, #8 fixed; #4 partly; **#1 and #5 open** | Partly done |
 | 1.6 Stages, presets, website | `SeverityTracker`, `LocationProfile`, setup dialog, site pages | Built, validation pending |
-| 1.7 Detector retrain | D-Fire + FASDD fine-tune, 42 epochs, video test, model swapped in | **Done** (D-Fire test pending) |
+| 1.7 Detector retrain | D-Fire + FASDD fine-tune, 42 epochs, video test, model swapped in | **Done** (D-Fire test: mAP50 0.772 to 0.826) |
 | 2 Spatiotemporal and physics | `SpatialDetector` hooks, attention block, temporal model, optical flow | Planned |
 | 3 Multi-condition eval and ablation | fog, rain, low light, per-place; spatial vs +temporal vs +attention | Planned |
 | 4 Edge deployment | ONNX FP16 / TensorRT export, real alarm duration (120 s), Docker builds | Future |

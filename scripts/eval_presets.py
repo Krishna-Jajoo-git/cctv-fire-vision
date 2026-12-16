@@ -14,6 +14,8 @@ Example (one or more ``--set VIDEOS=LABELS`` pairs)::
 """
 
 import argparse
+import csv
+import dataclasses
 import json
 import pickle
 import sys
@@ -52,7 +54,31 @@ def parse_args() -> argparse.Namespace:
     p.add_argument("--cache", default="outputs/preset_detections.pkl",
                    help="detections are saved here so reruns skip the detector")
     p.add_argument("--out", default="outputs/preset_eval.json")
+    p.add_argument("--onsets", default=None, metavar="CSV",
+                   help="CSV with file and onset_sec columns (data/labels/mivia_onsets.csv); "
+                        "sets the onset of fire and smoke clips so time to detection is measured")
     return p.parse_args()
+
+
+def apply_onsets(items: List[Tuple[Any, Any, float]], path: str) -> List[Tuple[Any, Any, float]]:
+    """Replace the onset of each fire or smoke clip with the value from an onsets CSV.
+
+    Args:
+        items: ``(label, frame_detections, duration_sec)`` from the detector run or cache.
+        path: CSV with ``file`` and ``onset_sec`` columns; folders in ``file`` are ignored.
+
+    Returns:
+        The same items with ``onset_sec`` replaced where the file is listed.
+    """
+    with open(path, newline="", encoding="utf-8") as fh:
+        onsets = {Path(r["file"]).name: float(r["onset_sec"]) for r in csv.DictReader(fh)}
+    out = []
+    for video, frames, duration in items:
+        name = Path(video.file).name
+        if video.label != "normal" and name in onsets:
+            video = dataclasses.replace(video, onset_sec=onsets[name])
+        out.append((video, frames, duration))
+    return out
 
 
 def collect_detections(args: argparse.Namespace, cfg: Dict[str, Any]) -> List[Tuple[Any, Any, float]]:
@@ -107,6 +133,8 @@ def main() -> None:
     profiles_cfg = cfg["location_profiles"]
 
     items = collect_detections(args, cfg)
+    if args.onsets:
+        items = apply_onsets(items, args.onsets)
     results: Dict[str, Any] = {}
     header = (f"{'preset':<26}{'req/win':>8}{'fire/smk thr':>14}{'recall':>8}"
               f"{'prec':>7}{'FA/h':>7}{'delay s':>9}{'missed':>8}")

@@ -56,7 +56,7 @@ physics:
 decision_gate:
   fire_threshold: 0.55
   smoke_threshold: 0.50
-  auto_threshold: true    # Automatically adapt thresholds based on scene noise
+  auto_threshold: false   # Fixed thresholds: all evaluation used them (auto gave 24 false alarms/h vs 4, and delayed faint fires)
   min_fire_threshold: 0.35
   min_smoke_threshold: 0.35
   n_of_m_required: 3      # N=3 positive windows required
@@ -64,6 +64,7 @@ decision_gate:
   cooldown_frames: 4      # extra frames an alert holds after hits drop below N
   min_box_iou: 0.10       # box overlap needed to count as "the same place"
   hysteresis_delta: 0.10
+  sustain_floor: 0.30     # an active alert is never held below this score
   require_physics_agreement: false
   # Phase 2 reserved calibration & uncertainty parameters (unused in Phase 1)
   temperature: null

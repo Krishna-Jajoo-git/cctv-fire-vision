@@ -134,6 +134,24 @@ class TestPersistenceGate(unittest.TestCase):
         with self.assertRaises(ValueError):
             pg.update(FrameEvidence(1, 0.5, fire_score=1.2, smoke_score=0.1))
 
+    def test_sustain_threshold_never_drops_below_floor(self) -> None:
+        pg = PersistenceGate(
+            fire_threshold=0.40,
+            smoke_threshold=0.40,
+            hysteresis_delta=0.30,
+            sustain_floor=0.30,
+        )
+        # Force an active alert: the offset alone would give 0.10, the floor holds it at 0.30.
+        pg.state = AlertState.FIRE
+        pg.active_class = AlertState.FIRE
+        low = FrameEvidence(0, 0.0, fire_score=0.20, smoke_score=0.0)
+        hits, _, reason = pg._evaluate_frame_hit(low)
+        self.assertEqual(hits, {})
+        self.assertEqual(reason, "below_threshold")
+        held = FrameEvidence(1, 0.5, fire_score=0.32, smoke_score=0.0)
+        hits, _, _ = pg._evaluate_frame_hit(held)
+        self.assertIn("fire", hits)
+
     def test_auto_threshold_adapts_to_scene_noise(self) -> None:
         pg = PersistenceGate(
             n_of_m_required=1,

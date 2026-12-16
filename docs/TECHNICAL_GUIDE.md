@@ -114,12 +114,10 @@ cctv-fire-vision/
 │   ├── PROJECT_CONDITION.md
 │   ├── AIM_FULFILLMENT_STATUS.md
 │   ├── PROBLEMS.md
-│   ├── RESEARCH_SOURCES.md
-│   ├── GLOBAL_PARALLEL_DEV_PLAN.md
+│   ├── PROJECT_PROGRESS.md
+│   ├── DESIGN_AND_RESEARCH.md
 │   ├── BACKEND_FRONTEND_SPEC.md
-│   ├── SYSTEM_DESIGN.md
-│   ├── data_flow_graph.html
-│   └── code_knowledge_graph.html
+│   └── archive/                 (older docs and graphs, see archive/README.md)
 ├── tests/
 │   ├── __init__.py
 │   ├── test_api.py
@@ -251,13 +249,11 @@ cctv-fire-vision/
 | `docs/PROJECT_CONDITION.md` | Honest snapshot of what currently works live, what is still a stub/untrained, verified test/build results, and active faults. |
 | `docs/AIM_FULFILLMENT_STATUS.md` | Progress tracker mapping each research objective/aim to implemented features and remaining gaps. |
 | `docs/PROBLEMS.md` | Verified fault analysis log (severity, root cause, impact, and proposed fixes awaiting approval). |
-| `docs/RESEARCH_SOURCES.md` | Every source used for the place groups, India camera-market notes and detection papers, with what each says, how far to trust it, the gaps, and where the system fits best. Update it whenever a figure in `places.ts` changes. |
-| `docs/data_flow_graph.html` | Self-contained interactive HTML data-flow graph with scenario simulation and node inspector. |
-| `docs/code_knowledge_graph.html` | Interactive HTML code &amp; function knowledge explorer (signatures, inputs/outputs, call chains, and live trace). |
+| `docs/PROJECT_PROGRESS.md` | One-page roll-up: what is done, what is left, rough completion, and where each detail lives. |
+| `docs/DESIGN_AND_RESEARCH.md` | Vision and project rules, code ownership and consistency rules, roadmap, target design (edge/cloud, storage, dashboard) and research sources. Replaces the old dev plan, system design and research-sources docs. |
+| `docs/archive/` | Superseded docs, the two interactive graphs (outdated since 12 December) and `TODO_HISTORY_12-14Dec.md`. |
 | `RUN_GUIDE.md` | Step-by-step setup and run guide (root) for Backend, Frontend, CLI/Camera tools, tests, and Docker. |
-| `docs/GLOBAL_PARALLEL_DEV_PLAN.md` | **Master Planner:** core vision & definitions, track ownership, OpenAPI sync, phased roadmap, and verification gate. |
 | `docs/BACKEND_FRONTEND_SPEC.md` | Canonical model output shapes, FastAPI endpoints, and UI spec. |
-| `docs/SYSTEM_DESIGN.md` | Edge-first vs. cloud architecture, storage, and dashboard design. |
 
 ---
 

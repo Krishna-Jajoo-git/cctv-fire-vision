@@ -8,10 +8,10 @@ It supplements certified fire detectors and alarms. It does not replace them.
 
 ## What it does today
 
-1. **Detects** fire and smoke in each frame with a YOLO11s model trained on D-Fire (`models/best.pt`; class 0 = smoke, class 1 = fire).
+1. **Detects** fire and smoke in each frame with a YOLO11s model fine-tuned on D-Fire and FASDD (`models/best.pt`, swapped in 16 December; the older D-Fire-only model is `models/best_dfire_only.pt`; class 0 = smoke, class 1 = fire).
 2. **Confirms over time** with an N-of-M persistence gate, so one odd frame never raises an alarm. A static-glare check (`SmokeMotionCheck`) drops smoke boxes that never move.
 3. **Gives each alert a stage.** Stage 1 when fire or smoke is confirmed; one stage up each time the detection stays clearly bigger (smoke turning into fire is one step up); at most 3 stages. Every step up sends a new phone alert. The stage comes from how big the detection box becomes. That is a heuristic, not a measured severity.
-4. **Adapts to the place.** When a camera is added, the user answers four questions: where it is, indoors or outdoors, whether flame or smoke is part of normal work there, and how sensitive detection should be. The answers choose how long the system watches, its thresholds, and the stage at which it first alarms (for example, where flame is normal work, such as a kitchen, it alarms only once the fire has grown). Places are grouped by how likely and how costly a fire is there, using Indian fire data (NCRB and others; see `docs/RESEARCH_SOURCES.md`). Detection is never switched off by any answer. A new camera also spends its first 20 seconds learning its surroundings: still, smoke-like spots such as a wall are remembered and ignored, while fire and moving or growing smoke never are.
+4. **Adapts to the place.** When a camera is added, the user answers four questions: where it is, indoors or outdoors, whether flame or smoke is part of normal work there, and how sensitive detection should be. The answers choose how long the system watches, its thresholds, and the stage at which it first alarms (for example, where flame is normal work, such as a kitchen, it alarms only once the fire has grown). Places are grouped by how likely and how costly a fire is there, using Indian fire data (NCRB and others; see `docs/DESIGN_AND_RESEARCH.md`). Detection is never switched off by any answer. A new camera also spends its first 20 seconds learning its surroundings: still, smoke-like spots such as a wall are remembered and ignored, while fire and moving or growing smoke never are.
 5. **Shows it in a website:** nine public pages on a white theme (including a Demo and a Login), a five-camera demo of recorded clips, a demo login, and a dashboard where "Add device" (+) connects more cameras.
 
 ### What is not built yet
@@ -21,7 +21,7 @@ The original plan also had a spatial attention block, a ConvLSTM temporal head a
 ### Caveats
 
 - The per-place settings (`location_profiles` in `shared/configs/config.yaml`) are **starting values that have not been validated on real sites**. Tune them on matching footage before relying on them.
-- The evaluation so far uses public clips (MIVIA, D-Fire), not our own cameras, with only 14.8 minutes of true negatives. Numbers are in [docs/TODO.md](docs/TODO.md).
+- The evaluation so far uses public clips (MIVIA, D-Fire), not our own cameras, with only 14.8 minutes of true negatives. Numbers are in [docs/TODO.md](docs/TODO.md); a one-page summary of what is done and left is in [docs/PROJECT_PROGRESS.md](docs/PROJECT_PROGRESS.md).
 - The website login is a **placeholder**, not authentication. `admin@gmail.com` with password `admin` is the admin (full access); any other Gmail address with any password is a user (watch cameras, view incidents, add devices; no Settings, Diagnostics, telemetry export, USB scan, reset or disconnect). The roles only hide controls in the page: the backend API has no login, so anyone who can reach it can call it directly.
 - The recorded fire clip in the demo comes from the MIVIA set. Its licence is not confirmed and it carries a third-party watermark.
 

@@ -55,7 +55,12 @@ const STATE_BORDER = {
 }
 
 const buttonClass =
-  'px-2.5 py-1.5 rounded bg-dark-surface-container-high text-[12px] font-semibold hover:opacity-90'
+  'inline-flex items-center justify-center w-8 h-8 rounded-md text-dark-on-surface-variant hover:bg-dark-surface-container-high hover:text-dark-on-surface'
+
+/** An icon-only tile action. Input: the Material Symbols name. Returns: the glyph. */
+const glyph = (name: string) => (
+  <span className="material-symbols-outlined text-[18px]" aria-hidden="true">{name}</span>
+)
 
 /** Longest wait between attempts to reload a failed video feed. */
 const MAX_RETRY_MS = 10000
@@ -124,59 +129,50 @@ export function CameraCard({ cam, apiBase, state, stale, onResetGate, onRelearn,
 
   return (
     <article className={`rounded-xl bg-dark-surface-container border overflow-hidden flex flex-col ${STATE_BORDER[state]}`}>
-      <div className="px-3 py-2.5 border-b border-dark-outline-variant/60 flex flex-wrap items-center justify-between gap-2">
-        <div className="min-w-0">
-          <div className="flex items-center gap-2">
-            <h2 className="font-title text-[15px] font-semibold truncate">{cam.name}</h2>
-            <span className={`px-2 py-0.5 rounded text-[11px] font-mono font-semibold ${STATE_BADGE[state]}`}>
-              {STATE_LABEL[state]}
+      <div className="px-3 py-2 flex flex-wrap items-center justify-between gap-2">
+        <div
+          className="min-w-0 flex flex-wrap items-center gap-2"
+          title={`${cam.stream_id}, ${cam.source_type.toUpperCase()} ${cam.source}${cam.profile ? `, ${cam.profile} settings` : ''}`}
+        >
+          <h2 className="font-title text-[14px] truncate">{cam.name}</h2>
+          <span className={`px-2 py-0.5 rounded text-[11px] font-semibold ${STATE_BADGE[state]}`}>{STATE_LABEL[state]}</span>
+          {cam.stage > 0 && (
+            <span className="px-2 py-0.5 rounded text-[11px] font-semibold border border-critical text-critical">
+              Stage {cam.stage}/{cam.max_stage}
             </span>
-            {cam.stage > 0 && (
-              <span className="px-2 py-0.5 rounded text-[11px] font-mono font-semibold border border-critical text-critical">
-                Stage {cam.stage}/{cam.max_stage}
-              </span>
-            )}
-            {cam.learning && (
-              <span className="px-2 py-0.5 rounded text-[11px] font-mono font-semibold border border-dark-tertiary text-dark-tertiary">
-                Learning surroundings {Math.ceil(cam.learning_remaining_sec)}s
-              </span>
-            )}
-          </div>
-          <p className="font-mono text-[11px] text-dark-on-surface-variant break-all">
-            {cam.stream_id}, {cam.source_type.toUpperCase()} {cam.source}
-            {cam.profile ? `, ${cam.profile} settings` : ''}
-            {!cam.learning && cam.background_regions > 0
-              ? `, ${cam.background_regions} still ${cam.background_regions === 1 ? 'area' : 'areas'} ignored as background`
-              : ''}
-          </p>
+          )}
+          {cam.learning && (
+            <span className="px-2 py-0.5 rounded text-[11px] font-semibold border border-dark-tertiary text-dark-tertiary">
+              Learning {Math.ceil(cam.learning_remaining_sec)}s
+            </span>
+          )}
+          {!cam.learning && cam.background_regions > 0 && (
+            <span className="text-[11px] text-dark-on-surface-variant">{cam.background_regions} ignored as background</span>
+          )}
         </div>
 
-        <div className="flex flex-wrap items-center gap-2">
-          <button type="button" onClick={handleSnapshot} className={buttonClass}>
-            Snapshot
+        <div className="flex items-center">
+          <button type="button" onClick={handleSnapshot} className={buttonClass} aria-label="Snapshot" title="Snapshot">
+            {glyph('photo_camera')}
           </button>
           {document.fullscreenEnabled && (
-            <button type="button" onClick={() => void frameRef.current?.requestFullscreen()} className={buttonClass}>
-              Fullscreen
+            <button type="button" onClick={() => void frameRef.current?.requestFullscreen()} className={buttonClass} aria-label="Fullscreen" title="Fullscreen">
+              {glyph('fullscreen')}
             </button>
           )}
-          <button type="button" onClick={reload} className={buttonClass}>
-            Reload
+          <button type="button" onClick={reload} className={buttonClass} aria-label="Reload video" title="Reload video">
+            {glyph('refresh')}
           </button>
           {canManage && (
             <>
-              <button type="button" onClick={() => onResetGate(cam.stream_id)} className={buttonClass}>
-                Reset gate
+              <button type="button" onClick={() => onResetGate(cam.stream_id)} className={buttonClass} aria-label="Reset alert gate" title="Reset alert gate">
+                {glyph('restart_alt')}
               </button>
-              <button type="button" onClick={() => onRelearn(cam.stream_id)} className={buttonClass}>
-                Learn again
+              <button type="button" onClick={() => onRelearn(cam.stream_id)} className={buttonClass} aria-label="Learn surroundings again" title="Learn surroundings again">
+                {glyph('school')}
               </button>
-              <button
-                type="button"
-                onClick={() => onDisconnect(cam.stream_id)}
-                className="px-2.5 py-1.5 rounded border border-critical text-critical text-[12px] font-semibold hover:bg-critical/20"
-              >
-                Disconnect
+              <button type="button" onClick={() => onDisconnect(cam.stream_id)} className={`${buttonClass} !text-critical`} aria-label="Disconnect camera" title="Disconnect camera">
+                {glyph('link_off')}
               </button>
             </>
           )}
@@ -199,7 +195,8 @@ export function CameraCard({ cam, apiBase, state, stale, onResetGate, onRelearn,
             Video unavailable. Retrying…
           </p>
         )}
-        <div className="absolute top-2 left-2 right-2 flex justify-between gap-2 pointer-events-none">
+        {/* At the bottom, because the server draws its own label along the top of the video. */}
+        <div className="absolute bottom-2 left-2 right-2 flex justify-between gap-2 pointer-events-none">
           <span className="px-2 py-1 rounded bg-dark-surface-container-lowest/80 font-mono text-[11px] text-dark-on-surface">
             {cam.name}, {stale ? 'NOT LIVE' : cam.status}
           </span>

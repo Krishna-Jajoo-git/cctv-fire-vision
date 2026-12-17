@@ -1,4 +1,4 @@
-﻿/* Light theme (white background), by request. Colours live in tailwind.config.js only.
+﻿/* Light public site, dark signed-in console. Colour values are declared below.
  * Faces: Mona Sans, expanded 300 for heads, 400/500 for reading. Figures are tabular.
  * Contrast: body ink on white 16:1, secondary ink 7.6:1, accent blue 5.9:1. */
 
@@ -18,6 +18,69 @@ h1,
 .font-title {
   font-weight: 500;
   font-stretch: 100%;
+}
+
+/* Public site: light tokens. */
+:root {
+  --c-dark-surface: 100% 0 0;
+  --c-dark-background: 100% 0 0;
+  --c-dark-surface-container-lowest: 100% 0 0;
+  --c-dark-surface-container-low: 98.4% 0.004 250;
+  --c-dark-surface-container: 97% 0.006 250;
+  --c-dark-surface-container-high: 94.6% 0.009 250;
+  --c-dark-surface-container-highest: 91.5% 0.012 250;
+  --c-dark-on-surface: 21% 0.04 265;
+  --c-dark-on-surface-variant: 44% 0.04 257;
+  --c-dark-outline: 62% 0.025 255;
+  --c-dark-outline-variant: 90% 0.012 255;
+  --c-dark-primary: 52% 0.2 27;
+  --c-dark-on-primary: 100% 0 0;
+  --c-dark-primary-container: 50% 0.12 240;
+  --c-dark-on-primary-container: 100% 0 0;
+  --c-dark-tertiary: 50% 0.12 240;
+  --c-dark-on-tertiary: 100% 0 0;
+  --c-dark-tertiary-container: 50% 0.12 240;
+  --c-dark-on-tertiary-container: 100% 0 0;
+  --c-success: 48% 0.13 160;
+  --c-on-success: 100% 0 0;
+  --c-warning: 78% 0.16 78;
+  --c-on-warning: 22% 0.05 60;
+  --c-critical: 52% 0.2 27;
+  --c-on-critical: 100% 0 0;
+}
+
+/* Signed-in console: the same tokens, dark. */
+.console {
+  --c-dark-surface: 14% 0.012 255;
+  --c-dark-background: 14% 0.012 255;
+  --c-dark-surface-container-lowest: 10% 0.01 255;
+  --c-dark-surface-container-low: 17% 0.014 255;
+  --c-dark-surface-container: 20% 0.016 255;
+  --c-dark-surface-container-high: 25% 0.018 255;
+  --c-dark-surface-container-highest: 30% 0.02 255;
+  --c-dark-on-surface: 94% 0.008 250;
+  --c-dark-on-surface-variant: 72% 0.02 250;
+  --c-dark-outline: 55% 0.02 250;
+  --c-dark-outline-variant: 29% 0.018 255;
+  --c-dark-primary: 66% 0.2 27;
+  --c-dark-on-primary: 14% 0.012 255;
+  --c-dark-primary-container: 80% 0.11 230;
+  --c-dark-on-primary-container: 18% 0.04 250;
+  --c-dark-tertiary: 82% 0.1 230;
+  --c-dark-on-tertiary: 18% 0.04 250;
+  --c-dark-tertiary-container: 80% 0.11 230;
+  --c-dark-on-tertiary-container: 18% 0.04 250;
+  --c-success: 74% 0.15 160;
+  --c-on-success: 18% 0.04 160;
+  --c-warning: 80% 0.16 78;
+  --c-on-warning: 22% 0.05 60;
+  --c-critical: 60% 0.21 27;
+  --c-on-critical: 100% 0 0;
+  --color-ink: oklch(94% 0.008 250);
+  --color-paper-3: oklch(25% 0.018 255);
+  --color-focus: oklch(80% 0.11 230);
+  color-scheme: dark;
+  color: var(--color-ink);
 }
 
 :root {

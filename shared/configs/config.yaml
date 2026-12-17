@@ -37,6 +37,12 @@ temporal_model:
   num_layers: 2
   num_classes: 3          # 0: no_event, 1: fire, 2: smoke
   dropout: 0.2
+  weights: "models/convlstm_64ch.pt"
+  shadow: true            # count-only: recorded next to each alert, decides nothing
+
+storage:
+  backend: "local"        # local or memory (env ALERT_STORE overrides)
+  path: "outputs/alert_events.jsonl"
 
 physics:
   optical_flow:

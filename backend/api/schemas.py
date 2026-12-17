@@ -1,6 +1,6 @@
 """Pydantic v2 API schemas aligned with the detection engine and Frontend contract."""
 
-from typing import List, Literal, Optional, Tuple
+from typing import Any, Dict, List, Literal, Optional, Tuple
 from uuid import uuid4
 
 from pydantic import BaseModel, Field
@@ -97,6 +97,8 @@ class AlertEventSchema(BaseModel):
     # Stable per-event id: frame_index and timestamp_sec both restart with the
     # camera, so clients cannot key an acknowledgement on them.
     event_id: str = Field(default_factory=lambda: uuid4().hex)
+    # What optical flow and the ConvLSTM said; recorded only, it decides nothing.
+    verification: Optional[Dict[str, Any]] = None
 
 
 class MetricsSummaryResponse(BaseModel):
@@ -173,6 +175,7 @@ class StreamInfoSchema(BaseModel):
     fps: float = Field(default=2.0, ge=0.0)
     inference_latency_ms: float = Field(default=0.0, ge=0.0)
     last_event: Optional[str] = None
+    shadow_counts: Optional[Dict[str, int]] = None  # count-only verification
     video_url: str
 
 

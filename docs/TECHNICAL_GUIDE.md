@@ -24,8 +24,10 @@ cctv-fire-vision/
 │       ├── persistence_gate.py
 │       ├── scene_baseline.py
 │       ├── severity.py
+│       ├── shadow.py
 │       ├── smoke_motion.py
 │       └── state.py
+│   (also backend/storage/: __init__.py, alert_store.py)
 ├── model/
 │   ├── __init__.py
 │   ├── data/
@@ -37,6 +39,7 @@ cctv-fire-vision/
 │   │   └── export.py
 │   ├── detectors/
 │   │   ├── __init__.py
+│   │   ├── attention.py
 │   │   └── spatial_detector.py
 │   ├── eval/
 │   │   ├── __init__.py
@@ -94,6 +97,9 @@ cctv-fire-vision/
 │   └── contracts/
 │       └── openapi.json
 ├── scripts/
+│   ├── train_attention.py
+│   ├── eval_attention.py
+│   ├── train_temporal.py
 │   ├── detect_video.py
 │   ├── eval_presets.py
 │   ├── eval_videos.py
@@ -122,6 +128,9 @@ cctv-fire-vision/
 │   ├── __init__.py
 │   ├── test_api.py
 │   ├── test_gate.py
+│   ├── conftest.py
+│   ├── test_optical_flow.py
+│   ├── test_shadow_and_store.py
 │   ├── test_metrics.py
 │   ├── test_scene_baseline.py
 │   ├── test_scene_learning.py
@@ -176,6 +185,12 @@ cctv-fire-vision/
 | `backend/decision/scene_baseline.py` | `SceneBaseline` (built from config with `from_config()`), `box_iou()` — a new camera first watches for `scene_baseline.learning_sec` (20 s). Still, smoke-like spots seen then (a wall, a lamp) are remembered and ignored afterwards. Only smoke is learned: fire is never background, and smoke that moves or grows is never ignored. `relearn` restarts it. |
 | `backend/decision/location_profile.py` | `CameraAnswers`, `LocationProfile`, `resolve_profile()` — turns the onboarding answers (place, indoor/outdoor, routine flame or smoke, sensitivity) into the observation window (seconds to frames), thresholds, growth factor and the stage at which each class first sends a phone alarm. Presets live in `location_profiles` in `config.yaml` and are unvalidated starting values. |
 | `backend/decision/severity.py` | `SeverityTracker`, `SeverityUpdate`, `largest_area_fraction()` — after the gate confirms an alert, Stage 1 starts; the stage rises each time the detection stays `growth_factor` times bigger (or smoke becomes fire), each rise triggering a new alarm. Heuristic, not a measured severity. Not yet wired into `CameraWorker`. |
+| `backend/decision/shadow.py` | `TemporalScorer`, `ShadowVerifier` — count-only optical-flow and ConvLSTM checks recorded next to each alert; they never raise or block one. |
+| `backend/storage/alert_store.py` | `MemoryAlertStore`, `JsonlAlertStore`, `build_alert_store()` — where alerts are kept (`storage.backend` in the config, or env `ALERT_STORE`). |
+| `model/detectors/attention.py` | `SpatialAttention`, `add_spatial_attention()` — ablation layer on the P3/P4/P5 maps; not used live. |
+| `scripts/train_attention.py`, `scripts/eval_attention.py` | B200 ablation: fine-tune with and without attention, then score both on the D-Fire test set. |
+| `scripts/train_temporal.py` | B200: trains the ConvLSTM on detector features (KMU, FURG, UCF-Crime train clips) and compares it with a persistence rule. |
+| `tests/conftest.py`, `tests/test_optical_flow.py`, `tests/test_shadow_and_store.py` | Test setup (in-memory alerts, no notifications), optical-flow tests, and count-only check and storage tests. |
 | `backend/decision/smoke_motion.py` | `SmokeMotionCheck` (built from config with `from_config()`) — per-camera ring-normalized `1.5s` pixel-change check filtering static glare on borderline smoke (`< 0.55`) while letting moving/high-confidence smoke through. |
 
 ### 3.2 `model/` (ML Pipeline, Physics, Eval & Deployment)

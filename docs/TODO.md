@@ -6,7 +6,15 @@ The trained detector and basic alert logic exist, but spatial attention, tempora
 
 Uncertainty estimation and calibration belong to the revised version, so they are left out. The dashboard and website were added in the new strategy below (13 December).
 
-## STATUS ON 16 DECEMBER, AND HOW TO RESUME (read this first)
+## STATUS ON 17 DECEMBER (read this first)
+
+- **Spatial attention (B200):** three-scale layer, 10-epoch fine-tune, with and without. D-Fire test mAP50 0.821 with, 0.820 without (mAP50-95 0.496 and 0.495). Not yet a fair test: the learned strength stayed near 0.02. Retune with a higher learning rate for the attention layers. Live model unchanged.
+- **ConvLSTM (B200):** trained on KMU, FURG and UCF-Crime train clips. On 29 held-out videos (435 windows) macro F1 0.985 against 0.882 for a 3-of-8 rule. **Do not quote yet:** related recordings across the split, all UCF clips are negatives, smoke windows come from about one video, validation was only about 0.81. Next: score on the 80 evaluation clips. Weights: `models/convlstm_64ch.pt` (not in git).
+- **Optical flow:** implemented; thresholds unvalidated.
+- **Live app:** optical flow and ConvLSTM run count-only (`temporal_model.shadow`, `physics.optical_flow.enabled`). Alerts are kept in `outputs/alert_events.jsonl`.
+- **Next:** 80-clip check, deployment (Supabase, AWS), attention retune.
+
+## STATUS ON 16 DECEMBER, AND HOW TO RESUME
 
 **Checkpoint (16 December): nothing of ours is running on the B200 or the Mac.** Plan: light work on the Mac today, heavy jobs (full-hour scene replay, hard-negative round, attention block, re-verification, export) on the B200 tomorrow. The split, order and time estimates are in [PROJECT_PROGRESS.md](PROJECT_PROGRESS.md) under "Checkpoint".
 

@@ -35,7 +35,16 @@
 | Without | 0.820 | 0.495 | 0.816 | 0.757 |
 | With | 0.821 | 0.496 | 0.807 | 0.760 |
 
-No real gain. The attention strength stayed near 0.02, so it was not a fair test. **Future:** retune with a higher learning rate for the attention layers.
+No real gain in that first run, where the attention strength stayed near 0.02.
+
+**Retune (same day, short run):** the attention layers got 50 times the learning rate. Both arms used 5 epochs on a quarter of the training data, so compare these two rows only with each other. The strength reached -0.15 on one of the three scales (0.01 and 0.05 on the others).
+
+| Short run | mAP50 | mAP50-95 | Precision | Recall |
+| :--- | --: | --: | --: | --: |
+| Without | 0.812 | 0.485 | 0.794 | 0.747 |
+| With, 50x | 0.810 | 0.485 | 0.803 | 0.735 |
+
+Still no gain. This is one seed and a short run, and the D-Fire test set had already been used for the first comparison. **Future:** a full-length run, or a different attention design.
 
 ### Temporal model (ConvLSTM) on clips it was not trained on
 
@@ -91,6 +100,6 @@ The effects are drawn onto the images in software, so this only indicates sensit
 
 1. Deploy: sign-in, a login check on the server, the cloud VM and phone alerts.
 2. Test the per-place presets and stage rule on matching footage.
-3. Future scope: more video for the temporal model, attention retune, real-weather tests, uncertainty estimation and calibration (revised problem statement), payments and per-buyer VMs.
+3. Future scope: more video for the temporal model, a full-length attention retune or another design, real-weather tests, uncertainty estimation and calibration (revised problem statement), payments and per-buyer VMs.
 
 Result files are in `b200-backup-2026-12-14/final-2026-12-17/`, outside the repository.

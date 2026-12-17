@@ -19,6 +19,9 @@ from backend.decision.location_profile import (
 )
 from backend.decision.scene_baseline import SceneBaseline
 from backend.decision.severity import SeverityTracker
+from backend.decision.shadow import ShadowVerifier, TemporalScorer
+from backend.storage.alert_store import build_alert_store
+from model.physics.optical_flow import OpticalFlowAnalyzer
 from backend.decision.smoke_motion import SmokeMotionCheck
 from backend.api.schemas import (
     AlertEventSchema,
@@ -74,14 +77,17 @@ class StreamManager:
         self.gates: Dict[str, PersistenceGate] = {}
         self.workers: Dict[str, CameraWorker] = {}
         self.model_path: Optional[str] = None
-        self.alerts: List[AlertEventSchema] = []
-        self._alerts_lock = threading.Lock()
+        self.alert_store = build_alert_store(
+            self.config.get("storage", {}), os.getenv("ALERT_STORE", "").strip() or None
+        )
+        self.temporal_cfg = self.config.get("temporal_model", {})
         self._workers_lock = threading.Lock()
         self._model_lock = threading.Lock()
         self.cuda: bool = _cuda_available()
         self.yolo_model: Any = self._load_yolo_model()
         self.mode: Literal["mock", "live"] = self._resolve_mode()
         self.alarm_duration_sec: int = self._resolve_alarm_duration()
+        self.temporal_scorer: Optional[TemporalScorer] = self._load_temporal_scorer()
         self.webhook_url: Optional[str] = (
             os.getenv("ALERT_WEBHOOK_URL", "").strip()
             or self.alarm_cfg.get("webhook_url")
@@ -161,13 +167,35 @@ class StreamManager:
         return "mock"
 
     def _record_alert(self, alert_event: AlertEventSchema) -> None:
-        """Append an alert event thread-safely and dispatch webhook notification."""
-        with self._alerts_lock:
-            self.alerts.append(alert_event)
-            # The dashboard polls the whole list every 1.5 s, so keep it bounded.
-            if len(self.alerts) > 500:
-                del self.alerts[:-500]
+        """Store an alert event and dispatch the webhook notification."""
+        self.alert_store.add(alert_event)
         self._dispatch_alarm_webhook(alert_event)
+
+    def _load_temporal_scorer(self) -> Optional[TemporalScorer]:
+        """Load the ConvLSTM for count-only checks, or None if it is not available."""
+        weights = self.temporal_cfg.get("weights")
+        if not self.temporal_cfg.get("shadow") or self.yolo_model is None or not weights:
+            return None
+        if not Path(weights).is_file():
+            logger.warning("ConvLSTM weights not found at %s; temporal check is off.", weights)
+            return None
+        try:
+            return TemporalScorer(self.yolo_model, Path(weights), self.temporal_cfg, self._model_lock)
+        except Exception:
+            logger.exception("Could not load the ConvLSTM; temporal check is off.")
+            return None
+
+    def _build_shadow(self) -> Optional[ShadowVerifier]:
+        """Count-only optical flow and ConvLSTM checks for one camera."""
+        cfg = self.physics_cfg.get("optical_flow", {})
+        flow = None
+        if cfg.get("enabled"):
+            keys = ("method", "max_vy_upward", "min_area_growth_rate", "min_flow_magnitude")
+            flow = OpticalFlowAnalyzer(**{k: cfg[k] for k in keys if k in cfg})
+        if flow is None and self.temporal_scorer is None:
+            return None
+        window = int(self.data_cfg.get("window_size", 8))
+        return ShadowVerifier(flow, self.temporal_scorer, window)
 
     def _next_stream_id(self) -> str:
         """Allocate the lowest unused CAM-XX identifier dynamically."""
@@ -281,6 +309,7 @@ class StreamManager:
                     image_size=self._detector_image_size(),
                     severity=self._build_severity(profile),
                     scene_baseline=self._build_scene_baseline(),
+                    shadow=self._build_shadow(),
                 )
                 if worker.start():
                     self.workers[stream_id] = worker
@@ -476,7 +505,7 @@ class StreamManager:
         state: Optional[AlertState] = None,
     ) -> List[AlertEventSchema]:
         """Return confirmed alerts filtered by stream_id and/or AlertState."""
-        results = self.alerts
+        results = self.alert_store.recent()
         if stream_id is not None:
             results = [a for a in results if a.stream_id == stream_id]
         if state is not None:

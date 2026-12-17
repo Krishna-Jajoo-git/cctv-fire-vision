@@ -16,6 +16,7 @@ import numpy as np
 from backend.api.schemas import AlertEventSchema, StreamInfoSchema
 from backend.decision.persistence_gate import PersistenceGate
 from backend.decision.scene_baseline import SceneBaseline
+from backend.decision.shadow import ShadowVerifier
 from backend.decision.severity import SeverityTracker, largest_area_fraction
 from backend.decision.smoke_motion import SmokeMotionCheck
 from backend.decision.state import AlertState, FrameEvidence
@@ -146,6 +147,7 @@ class CameraWorker:
         image_size: int = 640,
         severity: Optional[SeverityTracker] = None,
         scene_baseline: Optional[SceneBaseline] = None,
+        shadow: Optional[ShadowVerifier] = None,
     ) -> None:
         """Initialize a camera worker for a single USB or IP video stream.
 
@@ -160,6 +162,7 @@ class CameraWorker:
         is learned and every detection goes to the gate at once.
         """
         self.scene_baseline = scene_baseline
+        self.shadow = shadow  # count-only checks; never affects the alert decision
         self.severity = severity
         self.image_size = image_size
         self.stream_id = stream_id
@@ -263,6 +266,8 @@ class CameraWorker:
             self.severity.reset()
         if self.smoke_motion is not None:
             self.smoke_motion.reset()
+        if self.shadow is not None:
+            self.shadow.reset()
         eff_fire, eff_smoke = self.gate.effective_thresholds()
         with self._lock:
             self._last_boxes = []
@@ -563,6 +568,9 @@ class CameraWorker:
                 smoke_boxes=tuple(smoke_boxes),
             )
         )
+        if self.shadow is not None:
+            strongest = max(fire_boxes + smoke_boxes, key=lambda b: b[4], default=None)
+            self.shadow.update(frame, strongest[:4] if strongest else None, ts_sec)
         latency_ms = round((time.perf_counter() - t0) * 1000.0, 2)
         # Growth is measured on the class that is alerting, so smoke boxes cannot
         # push a fire stage up and the other way round.
@@ -599,6 +607,11 @@ class CameraWorker:
                         alarm_duration_sec=self.alarm_duration_sec,
                         reason=decision.reason,
                         stage=max(1, stage),
+                        verification=(
+                            self.shadow.on_alert(decision.active_class)
+                            if self.shadow is not None
+                            else None
+                        ),
                     )
                 )
 
@@ -623,6 +636,7 @@ class CameraWorker:
                         self.scene_baseline.region_count if self.scene_baseline else 0
                     ),
                     "inference_latency_ms": latency_ms,
+                    "shadow_counts": dict(self.shadow.counts) if self.shadow else None,
                     "last_event": event_time,
                 }
             )

@@ -546,6 +546,18 @@
           "event_id": {
             "type": "string",
             "title": "Event Id"
+          },
+          "verification": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Verification"
           }
         },
         "type": "object",
@@ -1241,6 +1253,20 @@
               }
             ],
             "title": "Last Event"
+          },
+          "shadow_counts": {
+            "anyOf": [
+              {
+                "additionalProperties": {
+                  "type": "integer"
+                },
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Shadow Counts"
           },
           "video_url": {
             "type": "string",

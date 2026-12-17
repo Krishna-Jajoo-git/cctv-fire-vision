@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { CameraCard } from './CameraCard'
+import { CameraList } from './CameraList'
+import { Dashboard } from './Dashboard'
 import { Logo } from './Logo'
 import { SetupDialog } from './SetupDialog'
 import { StatusBanners, type ActiveAlarm } from './StatusBanners'
@@ -24,13 +26,14 @@ const LAYOUTS = {
 type LayoutId = keyof typeof LAYOUTS
 
 const NAV_ITEMS = [
-  { id: 'grid', icon: 'videocam', label: 'Live cameras' },
+  { id: 'dashboard', icon: 'home', label: 'Dashboard' },
+  { id: 'grid', icon: 'videocam', label: 'Live' },
   { id: 'triage', icon: 'warning', label: 'Incidents' },
   { id: 'diagnostics', icon: 'analytics', label: 'Diagnostics' },
   { id: 'settings', icon: 'tune', label: 'Settings' },
 ] as const
 
-type TabId = 'grid' | 'triage' | 'diagnostics' | 'settings'
+type TabId = 'dashboard' | 'grid' | 'triage' | 'diagnostics' | 'settings'
 type AlertState = 'NO_EVENT' | 'SMOKE' | 'FIRE' | 'UNCERTAIN'
 
 /** Tabs only an admin may open; a regular user never sees them. */
@@ -39,12 +42,12 @@ const ADMIN_TABS: ReadonlyArray<TabId> = ['diagnostics', 'settings']
 /**
  * Read the tab from the URL hash so a view can be bookmarked or linked.
  * Input: whether the signed-in person is an admin. Returns: the tab to show;
- * an admin-only tab typed into the URL by a regular user falls back to 'grid'.
+ * an admin-only tab typed into the URL by a regular user falls back to 'dashboard'.
  */
 function tabFromHash(isAdmin: boolean): TabId {
   const hash = window.location.hash.slice(1)
   const known = NAV_ITEMS.some((item) => item.id === hash)
-  if (!known || (!isAdmin && ADMIN_TABS.includes(hash as TabId))) return 'grid'
+  if (!known || (!isAdmin && ADMIN_TABS.includes(hash as TabId))) return 'dashboard'
   return hash as TabId
 }
 
@@ -94,6 +97,8 @@ interface ApiAlertEvent {
   stage: number
   // Server-issued and stable across camera restarts, unlike frame_index.
   event_id: string
+  // What optical flow and the ConvLSTM said; recorded only, it decided nothing.
+  verification?: { flow_consistent?: boolean; temporal_class?: string } | null
 }
 
 interface ApiMetricsSummary {
@@ -198,6 +203,9 @@ export function App({ onSignOut, firstRun = false, role = 'user', email = '' }: 
   })
   // The camera setup (with its questions) opens straight after sign-in.
   const [showSetup, setShowSetup] = useState(firstRun)
+  // Live page: the side list, and the one camera shown on its own (null shows all).
+  const [showList, setShowList] = useState(true)
+  const [focused, setFocused] = useState<string | null>(null)
   const [alertFilter, setAlertFilter] = useState<'all' | 'active' | 'ack'>('all')
   const [metrics, setMetrics] = useState<ApiMetricsSummary | null>(null)
   const [config, setConfig] = useState<ApiGateConfig | null>(null)
@@ -624,6 +632,11 @@ export function App({ onSignOut, firstRun = false, role = 'user', email = '' }: 
     [streams],
   )
 
+  const online = streams.filter((s) => s.status === 'LIVE' && !stale).length
+  // An alarming camera is always shown, even while another one is in focus.
+  const focusedExists = streams.some((s) => s.stream_id === focused)
+  const visible = streams.filter((s) => !focusedExists || s.stream_id === focused || s.alarm_due)
+
   const activeAlarms: ActiveAlarm[] = streams
     .filter((s) => s.alarm_due)
     .map((s) => ({
@@ -643,176 +656,117 @@ export function App({ onSignOut, firstRun = false, role = 'user', email = '' }: 
 
   const pageTitle = NAV_ITEMS.find((item) => item.id === activeTab)?.label
 
+  const railButton = 'w-16 shrink-0 flex flex-col items-center gap-1 py-2.5 rounded-lg text-[11px] font-semibold'
+  const toolButton = 'inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-dark-outline-variant text-[12px] font-semibold whitespace-nowrap hover:bg-dark-surface-container-high'
+  const icon = (name: string) => (
+    <span className="material-symbols-outlined text-[20px]" aria-hidden="true">{name}</span>
+  )
+
   return (
-    <div className="min-h-dvh flex flex-col lg:flex-row bg-dark-surface text-dark-on-surface font-body">
-      {/* Persistent Left Navigation Rail */}
-      <aside className="w-full lg:w-64 shrink-0 lg:h-dvh lg:sticky lg:top-0 lg:overflow-y-auto bg-dark-surface-container-low border-b lg:border-b-0 lg:border-r border-dark-outline-variant flex flex-col justify-between gap-4 p-3 lg:p-4">
-        <div className="flex flex-col gap-3 lg:gap-6">
-          <div className="flex items-center gap-2 px-1">
-            <Logo size={36} />
-            <div className="flex flex-col min-w-0">
-              <span className="font-title text-[15px] font-semibold text-dark-on-surface truncate">
-                CCTV Fire Vision
-              </span>
-              <span className="font-mono text-[11px] text-dark-on-surface-variant">
-                YOLO11s detector
-              </span>
-            </div>
-          </div>
-
-          <nav aria-label="Primary" className="grid grid-cols-2 sm:grid-cols-4 lg:flex lg:flex-col gap-1">
-            {NAV_ITEMS.filter((item) => isAdmin || !ADMIN_TABS.includes(item.id)).map((item) => (
-              <button
-                key={item.id}
-                type="button"
-                onClick={() => setActiveTab(item.id)}
-                aria-current={activeTab === item.id ? 'page' : undefined}
-                className={`flex items-center justify-between gap-2 px-3 py-2.5 rounded-lg text-[13px] font-semibold transition-colors ${
-                  activeTab === item.id
-                    ? 'bg-dark-surface-container-high text-dark-tertiary'
-                    : 'text-dark-on-surface-variant hover:bg-dark-surface-container hover:text-dark-on-surface'
-                }`}
-              >
-                <span className="flex items-center gap-2.5">
-                  <span className="material-symbols-outlined text-[18px]" aria-hidden="true">
-                    {item.icon}
-                  </span>
-                  <span>{item.label}</span>
-                </span>
-                {item.id === 'grid' && (
-                  <span className="font-mono text-[11px] px-1.5 py-0.5 rounded bg-dark-surface-container">
-                    {streams.length}
-                  </span>
-                )}
-                {item.id === 'triage' && unackedCount > 0 && (
-                  <span className="inline-flex items-center justify-center min-w-5 h-5 px-1.5 rounded-full bg-dark-primary-container text-dark-on-primary-container font-mono text-[11px]">
-                    {unackedCount}
-                  </span>
-                )}
-              </button>
-            ))}
-          </nav>
-
-          {/* Add device: opens the setup dialog with the camera and its questions */}
-          <div className="rounded-lg bg-dark-surface-container border border-dark-outline-variant p-3 flex flex-col gap-2.5">
+    <div className="console min-h-dvh flex flex-col lg:flex-row bg-dark-surface text-dark-on-surface font-body">
+      {/* Icon rail */}
+      <aside className="w-full lg:w-20 shrink-0 lg:h-dvh lg:sticky lg:top-0 overflow-auto bg-dark-surface-container-lowest border-b lg:border-b-0 lg:border-r border-dark-outline-variant flex lg:flex-col items-center gap-1 p-2">
+        <div className="shrink-0 lg:mb-3">
+          <Logo size={40} />
+        </div>
+        <nav aria-label="Primary" className="flex lg:flex-col gap-1">
+          {NAV_ITEMS.filter((item) => isAdmin || !ADMIN_TABS.includes(item.id)).map((item) => (
             <button
+              key={item.id}
               type="button"
-              onClick={() => setShowSetup(true)}
-              className="w-full min-h-11 px-3 rounded bg-dark-tertiary-container text-dark-on-tertiary-container text-[14px] font-semibold hover:opacity-90 flex items-center justify-center gap-2"
+              onClick={() => setActiveTab(item.id)}
+              aria-current={activeTab === item.id ? 'page' : undefined}
+              className={`${railButton} relative ${
+                activeTab === item.id
+                  ? 'bg-dark-surface-container-high text-dark-tertiary'
+                  : 'text-dark-on-surface-variant hover:bg-dark-surface-container hover:text-dark-on-surface'
+              }`}
             >
-              <span className="material-symbols-outlined text-[20px]" aria-hidden="true">
-                add
-              </span>
-              <span>Add device</span>
-            </button>
-            {isAdmin && (
-              <button
-                type="button"
-                onClick={handleScanUsb}
-                disabled={busy}
-                className="w-full py-1.5 px-2.5 rounded bg-dark-surface-container-high hover:bg-dark-surface-container-highest text-dark-on-surface text-[12px] font-semibold flex items-center justify-center gap-1.5 border border-dark-outline-variant/60"
-              >
-                <span className="material-symbols-outlined text-[16px]" aria-hidden="true">
-                  usb
+              {icon(item.icon)}
+              <span>{item.label}</span>
+              {item.id === 'triage' && unackedCount > 0 && (
+                <span className="absolute top-1 right-1 min-w-4 h-4 px-1 rounded-full bg-critical text-on-critical text-[10px] leading-4">
+                  {unackedCount}
                 </span>
-                <span>{busy ? 'Scanning...' : 'Scan USB cameras (default settings)'}</span>
-              </button>
-            )}
-            {errorMsg && (
-              <p role="alert" className="text-[12px] text-critical">
-                {errorMsg}
-              </p>
-            )}
-          </div>
-        </div>
-
-        {/* System Health Footer */}
-        <div className="hidden lg:flex rounded-lg bg-dark-surface-container border border-dark-outline-variant p-3 flex-col gap-1.5">
-          <div className="flex items-center justify-between">
-            <span className="text-[11px] font-semibold text-dark-on-surface-variant">PIPELINE</span>
-            <span className={`font-mono text-[11px] ${backendOnline && !stale ? 'text-success' : 'text-critical'}`}>
-              {backendOnline && !stale ? `${backendMode.toUpperCase()}, online` : 'OFFLINE'}
-            </span>
-          </div>
-          <div className="flex items-center justify-between">
-            <span className="text-[12px] text-dark-on-surface-variant">Streams</span>
-            <span className="font-mono text-[12px] text-dark-on-surface tabular-nums">
-              {streams.length} connected
-            </span>
-          </div>
-          <div className="flex items-center justify-between">
-            <span className="text-[12px] text-dark-on-surface-variant">Compute</span>
-            <span className="font-mono text-[11px] text-dark-tertiary">
-              {cudaReady ? 'RTX CUDA' : 'CPU'}
-            </span>
-          </div>
-        </div>
+              )}
+            </button>
+          ))}
+        </nav>
+        <button type="button" onClick={onSignOut} className={`${railButton} ml-auto lg:ml-0 lg:mt-auto text-dark-on-surface-variant`}>
+          {icon('logout')}
+          <span>Sign out</span>
+        </button>
       </aside>
 
       {/* Main Workspace */}
       <div className="flex-1 flex flex-col min-w-0">
-        {/* Top Telemetry Bar */}
-        <header className="min-h-14 px-3 lg:px-6 py-2 bg-dark-surface-container-low border-b border-dark-outline-variant flex flex-wrap items-center justify-between gap-3 shrink-0">
-          <div className="flex items-center gap-4 min-w-0">
-            <h1 className="font-headline text-[18px] font-semibold text-dark-on-surface truncate">
-              {pageTitle}
-            </h1>
+        <header className="min-h-14 px-3 lg:px-5 py-2 bg-dark-surface-container-low border-b border-dark-outline-variant flex flex-wrap items-center justify-between gap-3 shrink-0">
+          <div className="flex items-center gap-3 min-w-0">
+            {activeTab === 'grid' && (
+              <button type="button" onClick={() => setShowList((v) => !v)} aria-pressed={showList} aria-label="Show or hide the camera list" className={toolButton}>
+                {icon('view_sidebar')}
+              </button>
+            )}
+            <h1 className="font-title text-[17px] truncate">{pageTitle}</h1>
             <Clock />
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
             {alarmRinging && (
-              <button
-                type="button"
-                onClick={stopAlarm}
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded bg-critical text-on-critical text-[12px] font-semibold whitespace-nowrap animate-pulse"
-              >
-                <span className="material-symbols-outlined text-[16px]">notifications_off</span>
+              <button type="button" onClick={stopAlarm} className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-critical text-on-critical text-[12px] font-semibold whitespace-nowrap animate-pulse">
+                {icon('notifications_off')}
                 <span>Silence Alarm</span>
               </button>
             )}
-            <button
-              type="button"
-              onClick={handleTestSound}
-              className={`px-3 py-1.5 rounded border text-[12px] font-semibold whitespace-nowrap ${
-                soundOn ? 'border-dark-outline-variant' : 'border-warning bg-warning text-on-warning'
-              }`}
-            >
-              {soundOn ? 'Test alarm sound' : 'Enable alarm sound'}
-            </button>
-            <div className="hidden xl:flex items-center gap-2 px-3 py-1.5 rounded bg-dark-surface-container border border-dark-outline-variant font-mono text-[11px]">
-              <span className="text-dark-tertiary">YOLO11s: {meanLatency} ms</span>
-              <span className="text-dark-outline-variant">|</span>
-              <span>Gate: {config ? `${config.n_of_m_required}-of-${config.n_of_m_window}` : '3-of-5'}</span>
-              <span className="text-dark-outline-variant">|</span>
-              <span>Alarm: {config ? `${config.alarm_duration_sec}s` : '5s'}</span>
-            </div>
-            {isAdmin && (
-              <button
-                type="button"
-                onClick={handleExportTelemetry}
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded bg-dark-tertiary-container text-dark-on-tertiary-container text-[13px] font-semibold whitespace-nowrap hover:opacity-90"
-              >
-                <span className="material-symbols-outlined text-[17px]" aria-hidden="true">
-                  download
-                </span>
-                <span>Export Telemetry</span>
-              </button>
-            )}
-            {email && (
-              <span className="text-[12px] text-dark-on-surface-variant whitespace-nowrap">
-                {email} · {isAdmin ? 'Admin' : 'User'}
+            <p className="flex items-center gap-3 px-3 py-1.5 rounded-full bg-dark-surface-container border border-dark-outline-variant text-[12px] font-semibold tabular-nums">
+              <span className="text-success">● {online} online</span>
+              <span className="text-critical">● {streams.length - online} offline</span>
+              <span className="hidden xl:inline text-dark-on-surface-variant">
+                {backendOnline && !stale ? `${backendMode} · ${cudaReady ? 'GPU' : 'CPU'}` : 'server offline'}
               </span>
+            </p>
+            {activeTab === 'grid' && (
+              <div role="group" aria-label="Grid layout" className="hidden md:flex gap-1">
+                {(Object.keys(LAYOUTS) as LayoutId[]).map((id) => (
+                  <button
+                    key={id}
+                    type="button"
+                    onClick={() => setLayout(id)}
+                    aria-pressed={layout === id}
+                    aria-label={LAYOUTS[id].label}
+                    title={LAYOUTS[id].label}
+                    className={`${toolButton} ${layout === id ? 'bg-dark-surface-container-high text-dark-tertiary' : ''}`}
+                  >
+                    {icon(id === 'large' ? 'crop_square' : id === 'medium' ? 'grid_view' : 'apps')}
+                  </button>
+                ))}
+              </div>
             )}
-            <button
-              type="button"
-              onClick={onSignOut}
-              className="px-3 py-1.5 rounded border border-dark-outline-variant text-[12px] font-semibold whitespace-nowrap"
-            >
-              Sign out
+            <button type="button" onClick={handleTestSound} className={soundOn ? toolButton : `${toolButton} !border-warning text-warning`}>
+              {icon(soundOn ? 'volume_up' : 'volume_off')}
+              <span>{soundOn ? 'Test sound' : 'Enable sound'}</span>
+            </button>
+            {isAdmin && (
+              <>
+                <button type="button" onClick={handleScanUsb} disabled={busy} className={toolButton} title="Scan USB cameras with default settings">
+                  {icon('usb')}
+                  <span>{busy ? 'Scanning…' : 'Scan USB'}</span>
+                </button>
+                <button type="button" onClick={handleExportTelemetry} className={toolButton}>
+                  {icon('download')}
+                  <span>Export</span>
+                </button>
+              </>
+            )}
+            <button type="button" onClick={() => setShowSetup(true)} className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-dark-tertiary-container text-dark-on-tertiary-container text-[13px] font-semibold whitespace-nowrap">
+              {icon('add')}
+              <span>Add device</span>
             </button>
           </div>
         </header>
+        {errorMsg && (
+          <p role="alert" className="px-5 py-2 text-[13px] text-critical">{errorMsg}</p>
+        )}
 
         <StatusBanners
           alarms={activeAlarms}
@@ -827,120 +781,74 @@ export function App({ onSignOut, firstRun = false, role = 'user', email = '' }: 
         />
 
         {/* Tab Views */}
-        <main className="flex-1 p-3 lg:p-6 flex flex-col gap-4 lg:gap-6">
-          {activeTab === 'grid' && (
-            <>
-              {/* KPI Summary Strip */}
-              <section className="grid grid-cols-2 lg:grid-cols-4 gap-4">
-                <div className="rounded-xl bg-dark-surface-container border border-dark-outline-variant p-4">
-                  <p className="text-[12px] text-dark-on-surface-variant">Connected Cameras</p>
-                  <p className="font-headline text-2xl font-bold mt-1 tabular-nums">{streams.length}</p>
-                  <p className="font-mono text-[11px] text-dark-on-surface-variant mt-1">
-                    {streams.length ? (stale ? 'Last known' : 'Connected now') : 'Nothing monitored'}
-                  </p>
-                </div>
-                <div className="rounded-xl bg-dark-surface-container border border-dark-outline-variant p-4">
-                  <p className="text-[12px] text-dark-on-surface-variant">Active Alerts</p>
-                  <p className={`font-headline text-2xl font-bold mt-1 tabular-nums ${activeAlertsCount ? 'text-critical' : ''}`}>
-                    {activeAlertsCount}
-                  </p>
-                  <p className="font-mono text-[11px] text-dark-on-surface-variant mt-1">
-                    {unackedCount} unacknowledged
-                  </p>
-                </div>
-                <div className="rounded-xl bg-dark-surface-container border border-dark-outline-variant p-4">
-                  <p className="text-[12px] text-dark-on-surface-variant">Mean Inference</p>
-                  <p className="font-headline text-2xl font-bold mt-1 tabular-nums">
-                    {streams.length ? `${meanLatency} ms` : '—'}
-                  </p>
-                  <p className="font-mono text-[11px] text-dark-tertiary mt-1">Target &lt; 80 ms</p>
-                </div>
-                <div className="rounded-xl bg-dark-surface-container border border-dark-outline-variant p-4">
-                  <p className="text-[12px] text-dark-on-surface-variant">Alarm Duration</p>
-                  <p className="font-headline text-2xl font-bold mt-1 tabular-nums">
-                    {config ? `${config.alarm_duration_sec}s` : '—'}
-                  </p>
-                  <p className="font-mono text-[11px] text-dark-on-surface-variant mt-1">
-                    {config ? (config.use_prototype_duration ? 'Prototype mode' : 'Default 2-min') : 'Not loaded'}
-                  </p>
-                </div>
-              </section>
-
-              {/* Dynamic Camera Grid: 0 = empty state, 1 = single card, 2+ = multi-column */}
-              {streams.length === 0 ? (
-                <section className="flex-1 min-h-[380px] rounded-xl bg-dark-surface-container border border-dashed border-dark-outline-variant flex flex-col items-center justify-center p-8 text-center gap-3">
-                  <span
-                    className="material-symbols-outlined text-4xl text-dark-tertiary"
-                    aria-hidden="true"
-                  >
-                    videocam_off
-                  </span>
-                  <h2 className="font-headline text-lg font-semibold">No cameras connected</h2>
-                  <p className="text-[13px] text-dark-on-surface-variant max-w-md">
-                    Press <strong>Add device</strong> to connect a USB camera, an RTSP camera, or a phone
-                    (<strong>IP Webcam</strong>, <strong>Iriun / DroidCam</strong>), and answer a few questions about
-                    the place it watches. Only connected cameras appear here.
-                  </p>
-                  <button
-                    type="button"
-                    onClick={() => setShowSetup(true)}
-                    className="mt-2 px-4 py-2 rounded-lg bg-dark-tertiary-container text-dark-on-tertiary-container text-[13px] font-semibold"
-                  >
-                    + Add device
-                  </button>
-                </section>
-              ) : (
-                <>
-                  <div className="flex flex-wrap items-center justify-between gap-3">
-                    <div role="group" aria-label="Grid layout" className="hidden md:flex gap-2">
-                      {(Object.keys(LAYOUTS) as LayoutId[]).map((id) => (
-                        <button
-                          key={id}
-                          type="button"
-                          onClick={() => setLayout(id)}
-                          aria-pressed={layout === id}
-                          className={`px-3 py-1.5 rounded-lg text-[12px] font-semibold ${
-                            layout === id
-                              ? 'bg-dark-tertiary-container text-dark-on-tertiary-container'
-                              : 'bg-dark-surface-container-high text-dark-on-surface-variant'
-                          }`}
-                        >
-                          {LAYOUTS[id].label}
-                        </button>
-                      ))}
-                    </div>
-                    {isAdmin && (
-                      <button
-                        type="button"
-                        onClick={handleStopAll}
-                        className="ml-auto px-3 py-1.5 rounded-lg border border-critical text-critical text-[12px] font-semibold hover:bg-critical/20"
-                      >
-                        Stop all cameras
-                      </button>
-                    )}
-                  </div>
-                  <section
-                    aria-label="Camera wall"
-                    className={`grid gap-4 items-start ${LAYOUTS[layout].grid} ${stale ? 'opacity-60' : ''}`}
-                  >
-                    {streams.map((cam) => (
-                      <CameraCard
-                        key={cam.video_url}
-                        cam={cam}
-                        apiBase={API_BASE}
-                        state={toAlertState(cam.state)}
-                        stale={stale}
-                        onResetGate={handleResetGate}
-                        onRelearn={handleRelearn}
-                        onDisconnect={handleDisconnect}
-                        canManage={isAdmin}
-                      />
-                    ))}
-                  </section>
-                </>
-              )}
-            </>
+        <div className="flex-1 flex flex-col md:flex-row min-h-0">
+        {activeTab === 'grid' && showList && streams.length > 0 && (
+          <CameraList cameras={streams} focused={focusedExists ? focused : null} onFocus={setFocused} />
+        )}
+        <main className="flex-1 min-w-0 p-3 lg:p-5 flex flex-col gap-4">
+          {activeTab === 'dashboard' && (
+            <Dashboard
+              cameras={streams.length}
+              online={online}
+              alarming={activeAlertsCount}
+              learning={streams.filter((s) => s.learning).length}
+              unacked={unackedCount}
+              incidents={alerts.slice(0, 5).map((a) => ({
+                id: a.event_id,
+                camera: streams.find((s) => s.stream_id === a.stream_id)?.name ?? a.stream_id,
+                kind: toAlertState(a.state),
+                stage: a.stage,
+                confidence: a.confidence,
+              }))}
+              meanLatency={meanLatency}
+              detectorLive={backendOnline && backendMode === 'live'}
+              stale={stale}
+              email={email}
+              role={isAdmin ? 'Admin' : 'User'}
+              onOpenLive={() => setActiveTab('grid')}
+              onOpenIncidents={() => setActiveTab('triage')}
+            />
           )}
+
+          {activeTab === 'grid' &&
+            (streams.length === 0 ? (
+              <section className="flex-1 min-h-[420px] flex flex-col items-center justify-center p-8 text-center gap-3">
+                <h2 className="font-title text-xl">No cameras on screen</h2>
+                <p className="text-[13px] text-dark-on-surface-variant max-w-md">
+                  Press <strong>Add device</strong> to connect a USB camera, an RTSP camera, a phone or a video
+                  file, then answer a few questions about the place it watches.
+                </p>
+                <button type="button" onClick={() => setShowSetup(true)} className="mt-2 px-4 py-2 rounded-lg bg-dark-tertiary-container text-dark-on-tertiary-container text-[13px] font-semibold">
+                  Add device
+                </button>
+              </section>
+            ) : (
+              <>
+                <section
+                  aria-label="Camera wall"
+                  className={`grid gap-3 items-start ${focusedExists && visible.length === 1 ? LAYOUTS.large.grid : LAYOUTS[layout].grid} ${stale ? 'opacity-60' : ''}`}
+                >
+                  {visible.map((cam) => (
+                    <CameraCard
+                      key={cam.video_url}
+                      cam={cam}
+                      apiBase={API_BASE}
+                      state={toAlertState(cam.state)}
+                      stale={stale}
+                      onResetGate={handleResetGate}
+                      onRelearn={handleRelearn}
+                      onDisconnect={handleDisconnect}
+                      canManage={isAdmin}
+                    />
+                  ))}
+                </section>
+                {isAdmin && (
+                  <button type="button" onClick={handleStopAll} className="self-end px-3 py-1.5 rounded-lg border border-critical text-critical text-[12px] font-semibold hover:bg-critical/20">
+                    Stop all cameras
+                  </button>
+                )}
+              </>
+            ))}
 
           {activeTab === 'triage' && (
             <section className="rounded-xl bg-dark-surface-container border border-dark-outline-variant p-5 flex flex-col gap-4">
@@ -1023,6 +931,9 @@ export function App({ onSignOut, firstRun = false, role = 'user', email = '' }: 
                               </p>
                               <p className="font-mono text-[11px] text-dark-on-surface-variant">
                                 {a.timestamp_sec.toFixed(1)}s after camera start, confidence {Math.round(a.confidence * 100)}%
+                                {a.verification?.flow_consistent !== undefined &&
+                                  ` · motion ${a.verification.flow_consistent ? 'consistent' : 'not consistent'}`}
+                                {a.verification?.temporal_class && ` · temporal: ${a.verification.temporal_class}`}
                               </p>
                             </div>
                           </div>
@@ -1178,6 +1089,7 @@ export function App({ onSignOut, firstRun = false, role = 'user', email = '' }: 
             </section>
           )}
         </main>
+        </div>
       </div>
 
       {showSetup && (

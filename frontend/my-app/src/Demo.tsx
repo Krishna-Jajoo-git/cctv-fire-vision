@@ -100,7 +100,11 @@ export function Demo() {
           Recorded test clips from a public fire dataset, replayed as five cameras of one station. Nothing here
           is a live feed. CAM-01, 02, 04 and 05 are different views and moments cut from two indoor lab
           recordings with no fire. On the fire camera, the stages and alerts are the recorded output of the real
-          detector and alert logic on that clip (standard settings). The clip carries its original watermark.
+          detector and alert logic on that clip (standard settings). Forest fire video:{' '}
+          <a href="https://commons.wikimedia.org/wiki/File:Mountain_Forest_Fire_in_Pauri_Garhwal_District.webm">
+            RachnaChaudhary1, CC BY-SA 4.0
+          </a>
+          , resized and looped.
         </p>
 
         {stage > 0 && (

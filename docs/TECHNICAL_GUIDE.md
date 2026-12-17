@@ -84,6 +84,8 @@ cctv-fire-vision/
 │   │       ├── SetupDialog.tsx
 │   │       ├── App.tsx
 │   │       ├── CameraCard.tsx
+│   │       ├── CameraList.tsx
+│   │       ├── Dashboard.tsx
 │   │       ├── StatusBanners.tsx
 │   │       └── index.css
 │   └── src/
@@ -226,7 +228,9 @@ cctv-fire-vision/
 | `frontend/my-app/public/demo/` | Demo assets: `timeline.json` (recorded stages for the fire clip) and five clips from the MIVIA set (`cam-fire.mp4` from `fire8`; `cam-normal-1/2.mp4` from `fire30/31`; `cam-normal-3/4.mp4` are later 16 s segments of `fire31` and `fire30`, cropped to the door and the cabinets so they look like other cameras). The real detector finds nothing in the four normal clips. Licence for the MIVIA clips is not confirmed, and `cam-fire.mp4` carries a third-party watermark. |
 | `frontend/my-app/src/StatusBanners.tsx` | `StatusBanners` — fire/smoke, lost-connection, mock-mode and stopped-camera warnings shown on every tab. |
 | `frontend/my-app/src/CameraCard.tsx` | `CameraCard` — one camera tile: video with retry, snapshot, fullscreen, reset and disconnect. |
-| `frontend/my-app/src/index.css` | Tailwind entry, base layer (white page, 16px text, 3px focus rings, skip link), the icon class and the head voice. |
+| `frontend/my-app/src/Dashboard.tsx` | `Dashboard` — console overview: key figures, status rings and recent incidents, all from live backend data. |
+| `frontend/my-app/src/CameraList.tsx` | `CameraList` — searchable camera list on the Live page; picking one shows it on its own. |
+| `frontend/my-app/src/index.css` | Tailwind entry, colour values (light public site, dark `.console` for the signed-in app), base layer (16px text, 3px focus rings, skip link), the icon class and the head voice. |
 | `frontend/my-app/index.html` | Vite HTML shell hosting `#root`, plus the font links (Mona Sans, Material Symbols). |
 | `frontend/my-app/package.json` | Frontend npm dependencies (`react`, `vite`, `tailwindcss`) and scripts (`dev`, `build`, `lint`). |
 | `frontend/my-app/tailwind.config.js` | The light theme (white background): the only place a colour, face, radius or shadow is declared. Token names still start with `dark-` so components did not change; only the values did. |

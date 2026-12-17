@@ -9,10 +9,11 @@ Uncertainty estimation and calibration belong to the revised version, so they ar
 ## STATUS ON 17 DECEMBER (read this first)
 
 - **Spatial attention (B200):** three-scale layer, 10-epoch fine-tune, with and without. D-Fire test mAP50 0.821 with, 0.820 without (mAP50-95 0.496 and 0.495). Not yet a fair test: the learned strength stayed near 0.02. Retune with a higher learning rate for the attention layers. Live model unchanged.
-- **ConvLSTM (B200):** trained on KMU, FURG and UCF-Crime train clips. On 29 held-out videos (435 windows) macro F1 0.985 against 0.882 for a 3-of-8 rule. **Do not quote yet:** related recordings across the split, all UCF clips are negatives, smoke windows come from about one video, validation was only about 0.81. Next: score on the 80 evaluation clips. Weights: `models/convlstm_64ch.pt` (not in git).
+- **ConvLSTM (B200):** trained on KMU, FURG and UCF-Crime train clips. On 29 held-out videos (435 windows) macro F1 0.985 against 0.882 for a 3-of-8 rule. **Do not quote that score:** scored the same day on the independent evaluation clips (79 of 80; one too short), it did worse than the rule. Clips flagged when any window says fire or smoke: fire 20/25 (rule 24/25), smoke 21/28 (rule 27/28), normal clips falsely flagged 8/26 (rule 3/26). It names smoke as fire in many smoke clips. Keep it count-only. Do not tune on these clips. Results: `b200-backup-2026-12-14/final-2026-12-17/temporal/eval80.json` (outside the repo). Weights: `models/convlstm_64ch.pt` (not in git).
 - **Optical flow:** implemented; thresholds unvalidated.
 - **Live app:** optical flow and ConvLSTM run count-only (`temporal_model.shadow`, `physics.optical_flow.enabled`). Alerts are kept in `outputs/alert_events.jsonl`.
-- **Next:** 80-clip check, deployment (Supabase, AWS), attention retune.
+- **Tests of 17 December (done, small, can be improved):** simulated fog, rain and darkness, false positive rate, GPU memory and false-alarm checks on and off. Tables and future scope are in [AIM_FULFILLMENT_STATUS.md](AIM_FULFILLMENT_STATUS.md).
+- **Next:** deployment (Supabase, AWS), login on the backend, phone alerts. Later: attention retune and more video for the temporal model.
 
 ## STATUS ON 16 DECEMBER, AND HOW TO RESUME
 

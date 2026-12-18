@@ -165,7 +165,7 @@ Full contract: [shared/contracts/openapi.json](shared/contracts/openapi.json).
 ## FUTURE SCOPE
 
 - Sign-in, cloud deployment and alerts to a verified phone number
-- More video for the temporal model, and an attention retune
+- More video for the temporal model, and a different attention design or a longer retune
 - Testing and training with real fog, rain and night footage
 - Uncertainty estimation and calibration
 - Training for specific locations, and subscriptions

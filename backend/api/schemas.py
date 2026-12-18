@@ -99,6 +99,7 @@ class AlertEventSchema(BaseModel):
     event_id: str = Field(default_factory=lambda: uuid4().hex)
     # What optical flow and the ConvLSTM said; recorded only, it decides nothing.
     verification: Optional[Dict[str, Any]] = None
+    snapshot_url: Optional[str] = None
 
 
 class MetricsSummaryResponse(BaseModel):

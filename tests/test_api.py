@@ -227,6 +227,75 @@ class TestBackendAPI(unittest.TestCase):
         night_fire[100:130, 140:170] = (20, 110, 245)  # BGR orange-red flame
         self.assertFalse(_is_blank_or_splash_frame(night_fire))
 
+    def test_alert_snapshot_saving_and_endpoint(self) -> None:
+        from pathlib import Path
+        import numpy as np
+
+        from backend.api.camera_worker import CameraWorker
+        from backend.decision.persistence_gate import PersistenceGate
+
+        worker = CameraWorker(
+            stream_id="CAM-TEST",
+            name="Snapshot Test",
+            source=0,
+            gate=PersistenceGate(),
+            model=None,
+        )
+        event_id = "testsnap123456"
+        snap_file = Path("outputs/alerts") / f"{event_id}.jpg"
+        try:
+            frame = np.full((120, 160, 3), 64, dtype=np.uint8)
+            url = worker._save_alert_snapshot(frame, event_id)
+            self.assertEqual(url, f"/api/v1/alerts/{event_id}/snapshot")
+            self.assertTrue(snap_file.is_file())
+
+            resp = self.client.get(url)
+            self.assertEqual(resp.status_code, 200)
+            self.assertEqual(resp.headers["content-type"], "image/jpeg")
+
+            bad = self.client.get("/api/v1/alerts/..bad../snapshot")
+            self.assertEqual(bad.status_code, 400)
+        finally:
+            snap_file.unlink(missing_ok=True)
+
+    def test_firebase_jwt_auth_enforcement(self) -> None:
+        from unittest.mock import patch
+
+        with patch.dict(os.environ, {"AUTH_ENABLED": "true"}):
+            # /health stays public for AWS / Docker health checks
+            health = self.client.get("/health")
+            self.assertEqual(health.status_code, 200)
+
+            # Protected routes reject missing token
+            no_tok = self.client.get("/api/v1/streams")
+            self.assertEqual(no_tok.status_code, 401)
+
+            # Valid Bearer token passes
+            with patch(
+                "backend.api.auth.verify_firebase_token",
+                return_value={"uid": "user-123", "email": "admin@gmail.com"},
+            ):
+                ok_hdr = self.client.get(
+                    "/api/v1/streams",
+                    headers={"Authorization": "Bearer valid-fb-jwt"},
+                )
+                self.assertEqual(ok_hdr.status_code, 200)
+
+                # Query token (?token=...) also passes for MJPEG/snapshot <img>
+                ok_qry = self.client.get("/api/v1/streams?token=valid-fb-jwt")
+                self.assertEqual(ok_qry.status_code, 200)
+
+            # Invalid token is rejected with 401
+            with patch(
+                "backend.api.auth.verify_firebase_token",
+                side_effect=ValueError("bad token"),
+            ):
+                bad_tok = self.client.get(
+                    "/api/v1/streams",
+                    headers={"Authorization": "Bearer expired-jwt"},
+                )
+                self.assertEqual(bad_tok.status_code, 401)
+
 
 if __name__ == "__main__":
     unittest.main()

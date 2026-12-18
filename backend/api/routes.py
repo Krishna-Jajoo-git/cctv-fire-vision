@@ -1,13 +1,15 @@
 """FastAPI REST and WebSocket routes for cctv-fire-vision."""
 
 import asyncio
+from pathlib import Path
 from typing import AsyncIterator, List, Optional
 
-from fastapi import APIRouter, HTTPException, Query, Request, WebSocket, WebSocketDisconnect
-from fastapi.responses import StreamingResponse
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, WebSocket, WebSocketDisconnect
+from fastapi.responses import FileResponse, StreamingResponse
 from pydantic import ValidationError
 
 from backend import __version__
+from backend.api.auth import require_auth, verify_websocket_auth
 from backend.api.schemas import (
     AlertEventSchema,
     ConnectStreamRequest,
@@ -26,13 +28,14 @@ from backend.api.stream_manager import StreamManager
 from backend.decision.state import AlertState
 
 router = APIRouter()
+protected_router = APIRouter(dependencies=[Depends(require_auth)])
 
 
 def _get_manager(request: Request) -> StreamManager:
     return request.app.state.stream_manager
 
 
-@router.get(
+@protected_router.get(
     "/api/v1/config",
     response_model=GateConfigSchema,
     tags=["config"],
@@ -42,7 +45,7 @@ def get_config(request: Request) -> GateConfigSchema:
     return _get_manager(request).get_config()
 
 
-@router.patch(
+@protected_router.patch(
     "/api/v1/config",
     response_model=GateConfigSchema,
     tags=["config"],
@@ -69,7 +72,7 @@ def health(request: Request) -> HealthResponse:
     )
 
 
-@router.get(
+@protected_router.get(
     "/api/v1/streams",
     response_model=List[StreamInfoSchema],
     tags=["streams"],
@@ -80,7 +83,7 @@ def list_streams(request: Request) -> List[StreamInfoSchema]:
     return manager.list_streams()
 
 
-@router.post(
+@protected_router.post(
     "/api/v1/streams/scan",
     response_model=ScanCamerasResponse,
     tags=["streams"],
@@ -92,7 +95,7 @@ def scan_streams(request: Request) -> ScanCamerasResponse:
     return ScanCamerasResponse(connected_count=len(streams), streams=streams)
 
 
-@router.post(
+@protected_router.post(
     "/api/v1/streams/connect",
     response_model=StreamInfoSchema,
     tags=["streams"],
@@ -114,7 +117,7 @@ def connect_stream(
     return info
 
 
-@router.delete(
+@protected_router.delete(
     "/api/v1/streams/{stream_id}",
     tags=["streams"],
 )
@@ -126,7 +129,7 @@ def disconnect_stream(stream_id: str, request: Request) -> dict[str, str]:
     return {"stream_id": stream_id, "status": "disconnected"}
 
 
-@router.get("/api/v1/streams/{stream_id}/video", tags=["streams"])
+@protected_router.get("/api/v1/streams/{stream_id}/video", tags=["streams"])
 async def stream_video_mjpeg(stream_id: str, request: Request) -> StreamingResponse:
     """Serve live annotated MJPEG video frames for a connected stream."""
     manager = _get_manager(request)
@@ -157,7 +160,7 @@ async def stream_video_mjpeg(stream_id: str, request: Request) -> StreamingRespo
     )
 
 
-@router.post(
+@protected_router.post(
     "/api/v1/infer/window",
     response_model=WindowInferenceResponse,
     tags=["inference"],
@@ -171,7 +174,7 @@ def infer_window(
     return manager.infer_window(payload)
 
 
-@router.get(
+@protected_router.get(
     "/api/v1/alerts",
     response_model=List[AlertEventSchema],
     tags=["alerts"],
@@ -186,7 +189,18 @@ def list_alerts(
     return manager.get_alerts(stream_id=stream_id, state=state)
 
 
-@router.get(
+@protected_router.get("/api/v1/alerts/{event_id}/snapshot", tags=["alerts"])
+def get_alert_snapshot(event_id: str) -> FileResponse:
+    """Return the saved JPEG snapshot for a specific confirmed alert event."""
+    if not event_id.isalnum():
+        raise HTTPException(status_code=400, detail="Invalid event_id")
+    snap_path = Path("outputs/alerts") / f"{event_id}.jpg"
+    if not snap_path.is_file():
+        raise HTTPException(status_code=404, detail="Snapshot not found")
+    return FileResponse(snap_path, media_type="image/jpeg")
+
+
+@protected_router.get(
     "/api/v1/metrics/summary",
     response_model=MetricsSummaryResponse,
     responses={404: {"description": "No evaluation has been run yet"}},
@@ -204,7 +218,7 @@ def metrics_summary(request: Request) -> MetricsSummaryResponse:
     return summary
 
 
-@router.post(
+@protected_router.post(
     "/api/v1/streams/{stream_id}/reset",
     response_model=ResetStreamResponse,
     tags=["streams"],
@@ -216,7 +230,7 @@ def reset_stream(stream_id: str, request: Request) -> ResetStreamResponse:
     return ResetStreamResponse(stream_id=stream_id, status="reset", state=state)
 
 
-@router.post(
+@protected_router.post(
     "/api/v1/streams/{stream_id}/relearn",
     response_model=RelearnStreamResponse,
     tags=["streams"],
@@ -236,6 +250,9 @@ def relearn_stream(stream_id: str, request: Request) -> RelearnStreamResponse:
 @router.websocket("/api/v1/streams/{stream_id}/events")
 async def stream_events(websocket: WebSocket, stream_id: str) -> None:
     """WebSocket endpoint for real-time per-window inference & alert streaming."""
+    claims = await verify_websocket_auth(websocket)
+    if claims is None:
+        return
     await websocket.accept()
     manager: StreamManager = websocket.app.state.stream_manager
     try:
@@ -252,3 +269,6 @@ async def stream_events(websocket: WebSocket, stream_id: str) -> None:
                 )
     except WebSocketDisconnect:
         return
+
+
+router.include_router(protected_router)

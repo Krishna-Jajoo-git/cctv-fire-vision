@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { isFirebaseConfigured, signInWithFirebase, signInWithGoogle } from './firebase/firebaseConfig'
 import { Logo } from './Logo'
 
 /** Access level of a signed-in person. Admin can do everything; user can watch and add cameras. */
@@ -9,8 +10,8 @@ const ADMIN_EMAIL = 'admin@gmail.com'
 const ADMIN_PASSWORD = 'admin'
 
 interface LoginProps {
-  /** Called with the Gmail address and the role once the form passes validation. */
-  onLogin: (email: string, role: Role) => void
+  /** Called with the email, role, and optional Firebase ID token once signed in. */
+  onLogin: (email: string, role: Role, token?: string | null) => void
 }
 
 const GMAIL_PATTERN = /^[^\s@]+@gmail\.com$/i
@@ -27,21 +28,66 @@ export function Login({ onLogin }: LoginProps) {
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
   const [showPassword, setShowPassword] = useState(false)
+  const [submitting, setSubmitting] = useState(false)
   const [error, setError] = useState<{ field: 'email' | 'password'; message: string } | null>(null)
 
-  /** Validate the two fields and sign in. Input: the submit event. Returns nothing. */
-  function handleSubmit(e: React.FormEvent) {
+  /** Validate the two fields and sign in (Firebase Auth when configured, demo fallback otherwise). */
+  async function handleSubmit(e: React.FormEvent) {
     e.preventDefault()
-    if (!GMAIL_PATTERN.test(email.trim())) {
+    const cleanEmail = email.trim()
+    if (!cleanEmail || (!isFirebaseConfigured && !GMAIL_PATTERN.test(cleanEmail))) {
       setError({ field: 'email', message: 'Enter a Gmail address, for example name@gmail.com.' })
-    } else if (!password) {
+      return
+    }
+    if (!password) {
       setError({ field: 'password', message: 'Enter a password.' })
-    } else if (email.trim().toLowerCase() === ADMIN_EMAIL && password !== ADMIN_PASSWORD) {
+      return
+    }
+
+    if (isFirebaseConfigured) {
+      setSubmitting(true)
+      try {
+        const res = await signInWithFirebase(cleanEmail, password)
+        const adminList = String(import.meta.env.VITE_ADMIN_EMAILS ?? ADMIN_EMAIL)
+          .split(',')
+          .map((s) => s.trim().toLowerCase())
+          .filter(Boolean)
+        const isAdmin = adminList.includes(res.email.toLowerCase())
+        onLogin(res.email, isAdmin ? 'admin' : 'user', res.token)
+      } catch (err: unknown) {
+        const msg = err instanceof Error ? err.message : 'Firebase sign-in failed.'
+        setError({ field: 'password', message: msg })
+      } finally {
+        setSubmitting(false)
+      }
+      return
+    }
+
+    if (cleanEmail.toLowerCase() === ADMIN_EMAIL && password !== ADMIN_PASSWORD) {
       // The admin address needs its password; every other address gets user access.
       setError({ field: 'password', message: 'Wrong password for the admin account.' })
     } else {
-      const isAdmin = email.trim().toLowerCase() === ADMIN_EMAIL
-      onLogin(email.trim(), isAdmin ? 'admin' : 'user')
+      const isAdmin = cleanEmail.toLowerCase() === ADMIN_EMAIL
+      onLogin(cleanEmail, isAdmin ? 'admin' : 'user', null)
+    }
+  }
+
+  async function handleGoogleLogin() {
+    setError(null)
+    setSubmitting(true)
+    try {
+      const res = await signInWithGoogle()
+      const adminList = String(import.meta.env.VITE_ADMIN_EMAILS ?? ADMIN_EMAIL)
+        .split(',')
+        .map((s) => s.trim().toLowerCase())
+        .filter(Boolean)
+      const isAdmin = adminList.includes(res.email.toLowerCase())
+      onLogin(res.email, isAdmin ? 'admin' : 'user', res.token)
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : 'Google sign-in failed.'
+      setError({ field: 'password', message: msg })
+    } finally {
+      setSubmitting(false)
     }
   }
 
@@ -107,10 +153,21 @@ export function Login({ onLogin }: LoginProps) {
 
           <button
             type="submit"
-            className="min-h-11 rounded-lg bg-dark-tertiary-container text-dark-on-tertiary-container text-[15px] font-semibold hover:opacity-90"
+            disabled={submitting}
+            className="min-h-11 rounded-lg bg-dark-tertiary-container text-dark-on-tertiary-container text-[15px] font-semibold hover:opacity-90 disabled:opacity-50"
           >
-            Sign in
+            {submitting ? 'Signing in...' : 'Sign in'}
           </button>
+          {isFirebaseConfigured && (
+            <button
+              type="button"
+              disabled={submitting}
+              onClick={() => void handleGoogleLogin()}
+              className="min-h-11 rounded-lg bg-dark-surface-container-high border border-dark-outline-variant text-dark-on-surface text-[15px] font-semibold hover:opacity-90 disabled:opacity-50"
+            >
+              Continue with Google
+            </button>
+          )}
         </form>
 
         <p className="text-[14px] text-dark-on-surface-variant">

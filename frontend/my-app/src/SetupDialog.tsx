@@ -30,6 +30,7 @@ interface CameraAnswers {
 interface SetupDialogProps {
   /** Base URL of the backend API. */
   apiBase: string
+  authToken?: string | null
   /** True right after sign-in, when no camera has been added yet. */
   firstRun: boolean
   /** Called after the camera connected, so the caller can refresh its list. */
@@ -90,7 +91,7 @@ function Choice<T extends string>({ legend, name, value, options, onChange }: Ch
  * and when phone alarms go out; they never switch detection off.
  * Inputs: SetupDialogProps. Returns: the dialog element.
  */
-export function SetupDialog({ apiBase, firstRun, onConnected, onClose }: SetupDialogProps) {
+export function SetupDialog({ apiBase, authToken = null, firstRun, onConnected, onClose }: SetupDialogProps) {
   const [source, setSource] = useState('')
   const [name, setName] = useState('')
   const [answers, setAnswers] = useState<CameraAnswers>({
@@ -126,9 +127,11 @@ export function SetupDialog({ apiBase, firstRun, onConnected, onClose }: SetupDi
     setError(null)
     setBusy(true)
     try {
+      const headers: Record<string, string> = { 'Content-Type': 'application/json' }
+      if (authToken) headers.Authorization = `Bearer ${authToken}`
       const res = await fetch(`${apiBase}/api/v1/streams/connect`, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers,
         body: JSON.stringify({ source: source.trim(), name: name.trim() || undefined, answers }),
       })
       if (!res.ok) {

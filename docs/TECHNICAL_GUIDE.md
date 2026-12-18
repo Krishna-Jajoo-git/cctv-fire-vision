@@ -14,6 +14,7 @@ cctv-fire-vision/
 │   ├── api/
 │   │   ├── __init__.py
 │   │   ├── app.py
+│   │   ├── auth.py
 │   │   ├── camera_worker.py
 │   │   ├── routes.py
 │   │   ├── schemas.py
@@ -139,6 +140,7 @@ cctv-fire-vision/
 │   ├── test_severity.py
 │   └── test_video_eval.py
 ├── .dockerignore
+├── .env.example
 ├── .gitignore
 ├── AGENTS.md
 ├── Dockerfile
@@ -178,6 +180,7 @@ cctv-fire-vision/
 | :--- | :--- |
 | `backend/__init__.py` | Package marker exposing `__version__`. |
 | `backend/api/app.py` | `create_app()` — FastAPI application factory, CORS middleware (ports `5173`, `3000`, `8501`), and `lifespan` hook initializing `StreamManager`. |
+| `backend/api/auth.py` | `require_auth()`, `verify_websocket_auth()` — Firebase JWT verification for `/api/v1/*` HTTP & WebSocket endpoints when `AUTH_ENABLED=true`. |
 | `backend/api/camera_worker.py` | `CameraWorker`, `probe_usb_cameras()` — background thread reading USB/IP camera frames, running YOLO11s + `PersistenceGate` + `SmokeMotionCheck` + the camera's `SceneBaseline` (learning phase, `relearn()`) + its `SeverityTracker`, and buffering annotated JPEG frames. Sends an alert event (with its `stage`) only when the tracker says a phone alarm is due, and publishes `stage` and `alarm_due` in the stream info. |
 | `backend/api/routes.py` | Defines REST & WebSocket endpoints: `health()`, `list_streams()`, `scan_streams()`, `connect_stream()`, `disconnect_stream()`, `stream_video_mjpeg()`, `infer_window()`, `list_alerts()`, `metrics_summary()`, `reset_stream()`, and `stream_events()` (WS). |
 | `backend/api/schemas.py` | Pydantic v2 DTOs (stream info carries `stage`, `max_stage`, `alarm_due`, `profile`; alert events carry `stage`; `CameraAnswersSchema` is the onboarding answers on `ConnectStreamRequest`): `SpatialDetectionSchema`, `TemporalScoresSchema`, `PhysicsSchema`, `DecisionSchema`, `WindowInferenceRequest`, `WindowInferenceResponse`, `AlertEventSchema`, `MetricsSummaryResponse`, `HealthResponse`, `ResetStreamResponse`. |
@@ -266,6 +269,7 @@ cctv-fire-vision/
 | `docker-compose.yml` | Multi-mount GPU service running `uvicorn backend.api.app:app`. |
 | `requirements.txt` | Pinned Python dependencies (`torch`, `ultralytics`, `fastapi`, `uvicorn`, `pytest`, etc.). |
 | `.gitignore` / `.dockerignore` | Excludes `.venv/`, caches, weights, and large local data from Git and Docker build contexts. |
+| `.env.example` / `frontend/my-app/.env.example` | Environment variable templates for Backend (`AUTH_ENABLED`, Firebase Admin, alerts) and Frontend (`VITE_API_BASE`, Firebase Web SDK). |
 | `docs/TECHNICAL_GUIDE.md` | This guide — complete tree, folder roles, and file-by-file reference. |
 | `docs/PROJECT_CONDITION.md` | Honest snapshot of what currently works live, what is still a stub/untrained, verified test/build results, and active faults. |
 | `docs/AIM_FULFILLMENT_STATUS.md` | Progress tracker mapping each research objective/aim to implemented features and remaining gaps. |

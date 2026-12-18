@@ -354,6 +354,19 @@ class CameraWorker:
         )
         return annotated
 
+    def _save_alert_snapshot(self, frame: Any, event_id: str) -> Optional[str]:
+        """Save the annotated alert frame to outputs/alerts/<event_id>.jpg."""
+        try:
+            alerts_dir = Path("outputs/alerts")
+            alerts_dir.mkdir(parents=True, exist_ok=True)
+            out_path = alerts_dir / f"{event_id}.jpg"
+            annotated = self._draw_overlay(frame)
+            if cv2.imwrite(str(out_path), annotated, [int(cv2.IMWRITE_JPEG_QUALITY), 88]):
+                return f"/api/v1/alerts/{event_id}/snapshot"
+        except Exception:
+            pass
+        return None
+
     def _run_loop(self, cap: cv2.VideoCapture) -> None:
         """Continuously grab frames, run inference at sample_fps, and update state."""
         frame_idx = 0
@@ -595,9 +608,12 @@ class CameraWorker:
         event_time = self.info.last_event
         if notify:
             event_time = datetime.now().strftime("%H:%M:%S")
+            event_id = uuid.uuid4().hex
+            snapshot_url = self._save_alert_snapshot(frame, event_id)
             if self.on_alert is not None:
                 self.on_alert(
                     AlertEventSchema(
+                        event_id=event_id,
                         stream_id=self.stream_id,
                         frame_index=frame_idx,
                         timestamp_sec=round(ts_sec, 2),
@@ -612,6 +628,7 @@ class CameraWorker:
                             if self.shadow is not None
                             else None
                         ),
+                        snapshot_url=snapshot_url,
                     )
                 )
 

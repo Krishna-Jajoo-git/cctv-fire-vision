@@ -14,8 +14,10 @@ cctv-fire-vision/
 │   ├── api/
 │   │   ├── __init__.py
 │   │   ├── app.py
+│   │   ├── signup.py
 │   │   ├── auth.py
 │   │   ├── camera_worker.py
+│   │   ├── push_capture.py
 │   │   ├── routes.py
 │   │   ├── schemas.py
 │   │   └── stream_manager.py
@@ -81,8 +83,10 @@ cctv-fire-vision/
 │   │       ├── Home.tsx
 │   │       ├── InfoPages.tsx
 │   │       ├── Demo.tsx
+│   │       ├── SignUp.tsx
 │   │       ├── Login.tsx
 │   │       ├── SetupDialog.tsx
+│   │       ├── browserCamera.ts
 │   │       ├── App.tsx
 │   │       ├── CameraCard.tsx
 │   │       ├── CameraList.tsx
@@ -129,6 +133,8 @@ cctv-fire-vision/
 │   └── archive/                 (older docs and graphs, see archive/README.md)
 ├── tests/
 │   ├── __init__.py
+│   ├── test_signup.py
+│   ├── test_browser_camera.py
 │   ├── test_api.py
 │   ├── test_gate.py
 │   ├── conftest.py
@@ -181,6 +187,8 @@ cctv-fire-vision/
 | `backend/__init__.py` | Package marker exposing `__version__`. |
 | `backend/api/app.py` | `create_app()` — FastAPI application factory, CORS middleware (ports `5173`, `3000`, `8501`), and `lifespan` hook initializing `StreamManager`. |
 | `backend/api/auth.py` | `require_auth()`, `verify_websocket_auth()` — Firebase JWT verification for `/api/v1/*` HTTP & WebSocket endpoints when `AUTH_ENABLED=true`. |
+| `backend/api/signup.py` | Email one-time-code sign-up (`/api/v1/signup/request-code`, `/verify`): 6-digit codes held in memory, sent by SMTP (printed to the log in local development), with expiry, attempt and send limits. `ALLOWED_EMAILS` limits who may sign up and use the API. |
+| `backend/api/push_capture.py` | `PushCapture` — frame source for a webcam captured in the browser and uploaded to `POST /api/v1/streams/{id}/frames`. |
 | `backend/api/camera_worker.py` | `CameraWorker`, `probe_usb_cameras()` — background thread reading USB/IP camera frames, running YOLO11s + `PersistenceGate` + `SmokeMotionCheck` + the camera's `SceneBaseline` (learning phase, `relearn()`) + its `SeverityTracker`, and buffering annotated JPEG frames. Sends an alert event (with its `stage`) only when the tracker says a phone alarm is due, and publishes `stage` and `alarm_due` in the stream info. |
 | `backend/api/routes.py` | Defines REST & WebSocket endpoints: `health()`, `list_streams()`, `scan_streams()`, `connect_stream()`, `disconnect_stream()`, `stream_video_mjpeg()`, `infer_window()`, `list_alerts()`, `metrics_summary()`, `reset_stream()`, and `stream_events()` (WS). |
 | `backend/api/schemas.py` | Pydantic v2 DTOs (stream info carries `stage`, `max_stage`, `alarm_due`, `profile`; alert events carry `stage`; `CameraAnswersSchema` is the onboarding answers on `ConnectStreamRequest`): `SpatialDetectionSchema`, `TemporalScoresSchema`, `PhysicsSchema`, `DecisionSchema`, `WindowInferenceRequest`, `WindowInferenceResponse`, `AlertEventSchema`, `MetricsSummaryResponse`, `HealthResponse`, `ResetStreamResponse`. |
@@ -228,6 +236,8 @@ cctv-fire-vision/
 | `frontend/my-app/src/Demo.tsx` | `Demo` — page inside `SiteLayout`; five camera slots of one station replaying recorded clips. On the fire camera the stage and phone alerts replay `public/demo/timeline.json`, the real recorded output of the detector and alert logic. Empty slots say so. |
 | `frontend/my-app/src/SetupDialog.tsx` | `SetupDialog` — add-device dialog: camera source plus the onboarding questions (place, indoor/outdoor, is flame or smoke routine, sensitivity); posts `{source, name, answers}` to `/api/v1/streams/connect`. |
 | `frontend/my-app/src/Login.tsx` | `Login` and the `Role` type — demo sign-in (not real authentication): `admin@gmail.com` with password `admin` is `admin`; any other `@gmail.com` address with any password is `user`. Rendered inside `SiteLayout`. |
+| `frontend/my-app/src/SignUp.tsx` | `SignUp` — two-step account creation (email a code, then enter it with a password), opened from the login page. |
+| `frontend/my-app/src/browserCamera.ts` | Opens this device's webcam and uploads JPEG frames to the backend until the camera is removed or the user signs out. |
 | `frontend/my-app/public/demo/` | Demo assets: `timeline.json` (recorded stages for the fire clip) and five clips from the MIVIA set (`cam-fire.mp4` from `fire8`; `cam-normal-1/2.mp4` from `fire30/31`; `cam-normal-3/4.mp4` are later 16 s segments of `fire31` and `fire30`, cropped to the door and the cabinets so they look like other cameras). The real detector finds nothing in the four normal clips. Licence for the MIVIA clips is not confirmed, and `cam-fire.mp4` carries a third-party watermark. |
 | `frontend/my-app/src/StatusBanners.tsx` | `StatusBanners` — fire/smoke, lost-connection, mock-mode and stopped-camera warnings shown on every tab. |
 | `frontend/my-app/src/CameraCard.tsx` | `CameraCard` — one camera tile: video with retry, snapshot, fullscreen, reset and disconnect. |
@@ -246,6 +256,8 @@ cctv-fire-vision/
 | `scripts/detect_video.py` | Standalone CLI (`parse_args()`, `main()`) running YOLO `.pt` weights + `PersistenceGate` on `.mp4` files, RTSP CCTV streams, laptop webcam (`0`), USB mobile webcam (`1` via Iriun/DroidCam), or HTTP streams (`IP Webcam`) with snapshot saving. |
 | `run_eval.py` | **Main evaluation CLI entrypoint** (`load_config()`, `parse_args()`, `main()`) and default `Dockerfile`/`Dockerfile.cpu` `CMD`. Loads `shared/configs/config.yaml`, initializes `get_logger()` and `set_seed()`, validates config with `--dry-run`, and serves as the Phase 2 hook for full dataset evaluation (`mAP`, `TTD`, `FAH` + 95% Poisson CI). |
 | `tests/test_api.py` | FastAPI REST & WebSocket integration tests (`TestBackendAPI`), including connecting a camera with onboarding answers. |
+| `tests/test_signup.py` | Sign-up code checks: single use, expiry, attempt and resend limits, approved-email rules. |
+| `tests/test_browser_camera.py` | Browser webcam checks: frame buffering, upload size, session and removal. |
 | `tests/test_gate.py` | `PersistenceGate`, 4-state enum, and Phase 2 stub unit tests (`TestPersistenceGate`). |
 | `tests/test_metrics.py` | Binary metrics, TTD, FAH, Poisson CI, and ECE stub unit tests (`TestMetrics`). |
 | `model/eval/video_eval.py` | Video-level scoring: `load_labels()`, `score_video()` under three rules (single frame, gate with fixed and with auto thresholds), `summarise()`, `sweep_cooldowns()` (re-scores saved detections at several alert hold times) and `drop_static_smoke()` (the live static-glare filter applied to one frame's smoke boxes). |

@@ -1,7 +1,7 @@
 """Firebase JWT verification for protected FastAPI HTTP and WebSocket routes."""
 
 import os
-from typing import Any, Dict, Optional
+from typing import Any, Dict, Optional, Set
 
 from fastapi import HTTPException, Query, Request, WebSocket
 
@@ -15,6 +15,11 @@ def is_auth_enabled() -> bool:
         "true",
         "yes",
     )
+
+
+def allowed_emails() -> Set[str]:
+    """Return the lowercased addresses in ALLOWED_EMAILS (comma-separated); empty if unset."""
+    return {e.strip().lower() for e in os.getenv("ALLOWED_EMAILS", "").split(",") if e.strip()}
 
 
 def _ensure_firebase_app() -> None:
@@ -43,7 +48,12 @@ def verify_firebase_token(token: str) -> Dict[str, Any]:
     _ensure_firebase_app()
     from firebase_admin import auth as fb_auth
 
-    return dict(fb_auth.verify_id_token(token))
+    claims = dict(fb_auth.verify_id_token(token))
+    allowed = allowed_emails()
+    # Firebase lets anyone register directly, so also require an approved, verified address.
+    if allowed and not (claims.get("email_verified") and str(claims.get("email", "")).lower() in allowed):
+        raise PermissionError("This account is not approved")
+    return claims
 
 
 def _extract_bearer_or_query(

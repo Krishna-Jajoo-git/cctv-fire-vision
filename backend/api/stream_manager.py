@@ -12,6 +12,7 @@ from typing import Any, Dict, List, Literal, Optional, Set, Union
 import yaml
 
 from backend.api.camera_worker import CameraWorker, candidate_sources, probe_usb_cameras
+from backend.api.push_capture import is_browser_source
 from backend.decision.location_profile import (
     CameraAnswers,
     LocationProfile,
@@ -232,6 +233,8 @@ class StreamManager:
     @staticmethod
     def _infer_stream_name(parsed_source: Union[int, str], stream_id: str) -> str:
         """Return a human-readable camera label based on the resolved source."""
+        if is_browser_source(parsed_source):
+            return f"Browser webcam ({stream_id})"
         if isinstance(parsed_source, int):
             return f"USB Camera {parsed_source}"
         if Path(parsed_source).is_file():

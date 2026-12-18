@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { isFirebaseConfigured, signInWithFirebase, signInWithGoogle } from './firebase/firebaseConfig'
 import { Logo } from './Logo'
+import { SignUp } from './SignUp'
 
 /** Access level of a signed-in person. Admin can do everything; user can watch and add cameras. */
 export type Role = 'admin' | 'user'
@@ -25,6 +26,7 @@ const inputClass =
  * Inputs: LoginProps. Returns: the login page element.
  */
 export function Login({ onLogin }: LoginProps) {
+  const [signingUp, setSigningUp] = useState(false)
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
   const [showPassword, setShowPassword] = useState(false)
@@ -90,6 +92,8 @@ export function Login({ onLogin }: LoginProps) {
       setSubmitting(false)
     }
   }
+
+  if (signingUp) return <SignUp onLogin={onLogin} onBack={() => setSigningUp(false)} />
 
   return (
     <div className="flex items-center justify-center px-4 py-14 lg:py-20 bg-dark-surface-container-low">
@@ -169,6 +173,10 @@ export function Login({ onLogin }: LoginProps) {
             </button>
           )}
         </form>
+
+        <button type="button" onClick={() => setSigningUp(true)} className="min-h-11 text-[15px] font-semibold underline">
+          New here? Create an account
+        </button>
 
         <p className="text-[14px] text-dark-on-surface-variant">
           Demo login: any Gmail address and any password gives user access. The admin account has full access.

@@ -4,6 +4,8 @@ import asyncio
 from pathlib import Path
 from typing import AsyncIterator, List, Optional
 
+import cv2
+import numpy as np
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, WebSocket, WebSocketDisconnect
 from fastapi.responses import FileResponse, StreamingResponse
 from pydantic import ValidationError
@@ -26,6 +28,8 @@ from backend.api.schemas import (
 )
 from backend.api.stream_manager import StreamManager
 from backend.decision.state import AlertState
+
+MAX_FRAME_BYTES = 1_000_000  # a 640-pixel-wide JPEG is far smaller
 
 router = APIRouter()
 protected_router = APIRouter(dependencies=[Depends(require_auth)])
@@ -158,6 +162,27 @@ async def stream_video_mjpeg(stream_id: str, request: Request) -> StreamingRespo
         media_type="multipart/x-mixed-replace; boundary=frame",
         headers={"Cache-Control": "no-store, no-cache, must-revalidate"},
     )
+
+
+@protected_router.post("/api/v1/streams/{stream_id}/frames", status_code=204, tags=["streams"])
+async def upload_frame(stream_id: str, request: Request, session: str = Query()) -> None:
+    """Take one JPEG frame (the raw request body) for a browser webcam.
+
+    Responds 404 when the camera or its session is gone, so the browser stops sending.
+    """
+    worker = _get_manager(request).workers.get(stream_id)
+    if worker is None or not worker.is_alive or worker.session_id != session:
+        raise HTTPException(status_code=404, detail="Camera not found")
+    data = bytearray()
+    async for chunk in request.stream():
+        data.extend(chunk)
+        if len(data) > MAX_FRAME_BYTES:
+            raise HTTPException(status_code=413, detail="Frame is too large")
+    frame = cv2.imdecode(np.frombuffer(bytes(data), np.uint8), cv2.IMREAD_COLOR) if data else None
+    if frame is None:
+        raise HTTPException(status_code=400, detail="Body is not an image")
+    if not worker.push_frame(frame):
+        raise HTTPException(status_code=404, detail="Not a browser camera")
 
 
 @protected_router.post(

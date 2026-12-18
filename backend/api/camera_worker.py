@@ -13,6 +13,7 @@ from urllib.parse import urlparse
 import cv2
 import numpy as np
 
+from backend.api.push_capture import PushCapture, is_browser_source
 from backend.api.schemas import AlertEventSchema, StreamInfoSchema
 from backend.decision.persistence_gate import PersistenceGate
 from backend.decision.scene_baseline import SceneBaseline
@@ -31,6 +32,8 @@ def candidate_sources(raw_source: str) -> List[Union[int, str]]:
     cleaned = raw_source.strip().strip('"').strip("'")
     if not cleaned:
         return []
+    if is_browser_source(cleaned):
+        return [cleaned]  # not a network address, despite the colon
     if cleaned.isdigit():
         return [int(cleaned)]
     if Path(cleaned).is_file():
@@ -91,6 +94,8 @@ def _read_valid_frame(cap: cv2.VideoCapture, attempts: int = 4) -> bool:
 
 def _open_capture(source: Union[int, str], verify_frame: bool = False) -> cv2.VideoCapture:
     """Open an OpenCV VideoCapture with Windows DirectShow/MSMF fallback for USB."""
+    if is_browser_source(source):
+        return PushCapture()  # type: ignore[return-value]
     if isinstance(source, int) and sys.platform.startswith("win"):
         cap = cv2.VideoCapture(source, cv2.CAP_DSHOW)
         if cap.isOpened() and (not verify_frame or _read_valid_frame(cap, attempts=3)):
@@ -185,6 +190,7 @@ class CameraWorker:
         self._thread: Optional[threading.Thread] = None
         self._latest_jpeg: Optional[bytes] = None
         self._running: bool = False
+        self._capture: Optional[cv2.VideoCapture] = None
         self._last_boxes: List[Tuple[Tuple[int, int, int, int], str, Tuple[int, int, int]]] = []
         self._last_label: str = f"{stream_id} | NO_EVENT hits=0/{gate.n_of_m_window}"
         self._last_color: Tuple[int, int, int] = (0, 200, 0)
@@ -227,6 +233,7 @@ class CameraWorker:
             cap.release()
             return False
 
+        self._capture = cap
         self._running = True
         self._stop_event.clear()
         self._thread = threading.Thread(
@@ -248,6 +255,13 @@ class CameraWorker:
     def is_alive(self) -> bool:
         """Return True while the camera capture thread is actively running."""
         return self._running and not self._stop_event.is_set()
+
+    def push_frame(self, frame: Any) -> bool:
+        """Hand an uploaded BGR frame to a browser camera. Returns False for other cameras."""
+        if not isinstance(self._capture, PushCapture):
+            return False
+        self._capture.push(frame)
+        return True
 
     def get_latest_jpeg(self) -> Optional[bytes]:
         """Return the most recent annotated JPEG frame bytes."""

@@ -36,6 +36,7 @@ interface CameraCardProps {
   onDisconnect: (streamId: string) => void
   /** Show Reset gate and Disconnect. Admins only; a regular user can only watch. */
   canManage?: boolean
+  authToken?: string | null
 }
 
 const STATE_LABEL = { NO_EVENT: 'Clear', SMOKE: 'Smoke', FIRE: 'Fire', UNCERTAIN: 'Uncertain' }
@@ -69,7 +70,7 @@ const MAX_RETRY_MS = 10000
  * One camera tile: live video, state, snapshot, fullscreen and camera actions.
  * Inputs: CameraCardProps. Returns: the card element.
  */
-export function CameraCard({ cam, apiBase, state, stale, onResetGate, onRelearn, onDisconnect, canManage = false }: CameraCardProps) {
+export function CameraCard({ cam, apiBase, state, stale, onResetGate, onRelearn, onDisconnect, canManage = false, authToken = null }: CameraCardProps) {
   const [attempt, setAttempt] = useState(0)
   const [videoFailed, setVideoFailed] = useState(false)
   const [notice, setNotice] = useState('')
@@ -184,7 +185,7 @@ export function CameraCard({ cam, apiBase, state, stale, onResetGate, onRelearn,
           ref={imgRef}
           key={attempt}
           crossOrigin="anonymous"
-          src={`${apiBase}${cam.video_url}&retry=${attempt}`}
+          src={`${apiBase}${cam.video_url}&retry=${attempt}${authToken ? `&token=${encodeURIComponent(authToken)}` : ''}`}
           onError={handleVideoError}
           onLoad={handleVideoLoad}
           alt={`${cam.name} live feed`}

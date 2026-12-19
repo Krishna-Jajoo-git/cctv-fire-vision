@@ -1,5 +1,6 @@
 """FastAPI application factory and CORS configuration."""
 
+import os
 from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import AsyncIterator
@@ -7,8 +8,16 @@ from typing import AsyncIterator
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
+try:
+    from dotenv import load_dotenv
+
+    load_dotenv()
+except ImportError:
+    pass
+
 from backend import __version__
 from backend.api.routes import router
+from backend.api.signup import router as signup_router
 from backend.api.stream_manager import StreamManager
 
 
@@ -36,6 +45,11 @@ def create_app(config_path: Path = Path("shared/configs/config.yaml")) -> FastAP
         lifespan=lifespan,
     )
 
+    extra_origins = [
+        o.strip()
+        for o in os.getenv("CORS_ALLOW_ORIGINS", "").split(",")
+        if o.strip()
+    ]
     application.add_middleware(
         CORSMiddleware,
         allow_origins=[
@@ -45,6 +59,7 @@ def create_app(config_path: Path = Path("shared/configs/config.yaml")) -> FastAP
             "http://127.0.0.1:3000",
             "http://localhost:8501",
             "http://127.0.0.1:8501",
+            *extra_origins,
         ],
         allow_credentials=True,
         allow_methods=["*"],
@@ -52,6 +67,7 @@ def create_app(config_path: Path = Path("shared/configs/config.yaml")) -> FastAP
     )
 
     application.include_router(router)
+    application.include_router(signup_router)
     return application
 
 

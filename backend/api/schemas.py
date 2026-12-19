@@ -99,6 +99,7 @@ class AlertEventSchema(BaseModel):
     event_id: str = Field(default_factory=lambda: uuid4().hex)
     # What optical flow and the ConvLSTM said; recorded only, it decides nothing.
     verification: Optional[Dict[str, Any]] = None
+    snapshot_url: Optional[str] = None
 
 
 class MetricsSummaryResponse(BaseModel):
@@ -226,3 +227,31 @@ class UpdateGateConfigRequest(BaseModel):
     auto_threshold: Optional[bool] = None
     use_prototype_duration: Optional[bool] = None
     webhook_url: Optional[str] = None
+
+
+class SignupCodeRequest(BaseModel):
+    """Ask for a sign-up code to be sent to ``email``."""
+
+    email: str = Field(max_length=254)
+
+
+class SignupCodeResponse(BaseModel):
+    """How the code was delivered and how many seconds it stays valid."""
+
+    delivery: Literal["email", "log"]
+    expires_in: int
+
+
+class SignupVerifyRequest(BaseModel):
+    """The emailed code plus the password for the new account."""
+
+    email: str = Field(max_length=254)
+    code: str = Field(min_length=6, max_length=6)
+    password: str = Field(min_length=6, max_length=128)
+
+
+class SignupVerifyResponse(BaseModel):
+    """The verified address; ``account_created`` is False in demo mode."""
+
+    email: str
+    account_created: bool

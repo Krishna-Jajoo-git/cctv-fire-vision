@@ -190,7 +190,7 @@ cctv-fire-vision/
 | `backend/decision/shadow.py` | `TemporalScorer`, `ShadowVerifier` — count-only optical-flow and ConvLSTM checks recorded next to each alert; they never raise or block one. |
 | `backend/storage/alert_store.py` | `MemoryAlertStore`, `JsonlAlertStore`, `build_alert_store()` — where alerts are kept (`storage.backend` in the config, or env `ALERT_STORE`). |
 | `model/detectors/attention.py` | `SpatialAttention`, `add_spatial_attention()` — ablation layer on the P3/P4/P5 maps; not used live. |
-| `scripts/train_attention.py`, `scripts/eval_attention.py` | B200 ablation: fine-tune with and without attention, then score both on the D-Fire test set. |
+| `scripts/train_attention.py`, `scripts/eval_attention.py` | B200 ablation: fine-tune with and without attention (`--lr-mult` gives the attention layers a faster learning rate), then score named runs on the D-Fire test set. |
 | `scripts/train_temporal.py` | B200: trains the ConvLSTM on detector features (KMU, FURG, UCF-Crime train clips) and compares it with a persistence rule. |
 | `tests/conftest.py`, `tests/test_optical_flow.py`, `tests/test_shadow_and_store.py` | Test setup (in-memory alerts, no notifications), optical-flow tests, and count-only check and storage tests. |
 | `backend/decision/smoke_motion.py` | `SmokeMotionCheck` (built from config with `from_config()`) — per-camera ring-normalized `1.5s` pixel-change check filtering static glare on borderline smoke (`< 0.55`) while letting moving/high-confidence smoke through. |

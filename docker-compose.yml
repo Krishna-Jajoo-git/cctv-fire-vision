@@ -5,6 +5,9 @@ services:
       dockerfile: Dockerfile
     image: cctv-fire-vision:phase1
     container_name: cctv-fire-vision
+    env_file:
+      - path: .env  # login, email and webhook settings
+        required: false
     ports:
       - "8000:8000"
     volumes:

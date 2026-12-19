@@ -23,6 +23,11 @@ from backend.decision.smoke_motion import SmokeMotionCheck
 from backend.decision.state import AlertState, FrameEvidence
 
 
+READ_FAILURE_LIMIT = 15  # failed reads in a row before a camera counts as offline
+RECONNECT_DELAYS_SEC = (1.0, 2.0, 5.0, 10.0)  # wait before each retry; the last repeats
+BROWSER_GIVE_UP_SEC = 300.0  # a closed browser tab never returns, so drop its camera
+
+
 def candidate_sources(raw_source: str) -> List[Union[int, str]]:
     """Expand a user-provided camera input into ordered OpenCV source candidates.
 
@@ -153,6 +158,7 @@ class CameraWorker:
         severity: Optional[SeverityTracker] = None,
         scene_baseline: Optional[SceneBaseline] = None,
         shadow: Optional[ShadowVerifier] = None,
+        on_status: Optional[Callable[["CameraWorker", bool], None]] = None,
     ) -> None:
         """Initialize a camera worker for a single USB or IP video stream.
 
@@ -164,8 +170,10 @@ class CameraWorker:
         every confirmed alert is Stage 1 and notifies once. ``scene_baseline``
         makes the camera spend its first seconds learning which still,
         smoke-like spots are just the scene (a wall, a lamp); without it nothing
-        is learned and every detection goes to the gate at once.
+        is learned and every detection goes to the gate at once. ``on_status`` is
+        called with (worker, online) when the camera drops out or comes back.
         """
+        self.on_status = on_status
         self.scene_baseline = scene_baseline
         self.shadow = shadow  # count-only checks; never affects the alert decision
         self.severity = severity
@@ -381,10 +389,38 @@ class CameraWorker:
             pass
         return None
 
+    def _set_online(self, online: bool) -> None:
+        """Mark the camera LIVE or OFFLINE and report the change through ``on_status``."""
+        with self._lock:
+            if not online:
+                self._latest_jpeg = None
+            self.info = self.info.model_copy(update={"status": "LIVE" if online else "OFFLINE"})
+        if self.on_status is not None:
+            self.on_status(self, online)
+
+    def _reopen(self, cap: cv2.VideoCapture, attempt: int) -> cv2.VideoCapture:
+        """Release a failed capture, wait, and open the source again.
+
+        Args:
+            cap: The capture that stopped delivering frames.
+            attempt: Retries already made since the camera dropped.
+
+        Returns:
+            The new capture (it may not be open yet), or ``cap`` if the worker is stopping.
+        """
+        cap.release()
+        delay = RECONNECT_DELAYS_SEC[min(attempt, len(RECONNECT_DELAYS_SEC) - 1)]
+        if self._stop_event.wait(delay):
+            return cap
+        self._capture = _open_capture(self.source)
+        return self._capture
+
     def _run_loop(self, cap: cv2.VideoCapture) -> None:
         """Continuously grab frames, run inference at sample_fps, and update state."""
         frame_idx = 0
         consecutive_failures = 0
+        offline_since: Optional[float] = None
+        reconnect_attempts = 0
         interval_sec = 1.0 / self.sample_fps
         native_fps = cap.get(cv2.CAP_PROP_FPS) or 25.0
         file_frame_delay = (1.0 / native_fps) if self.is_file_source and native_fps > 0 else 0.01
@@ -401,12 +437,29 @@ class CameraWorker:
                         cap.set(cv2.CAP_PROP_POS_FRAMES, 0)
                         continue
                     consecutive_failures += 1
-                    if consecutive_failures >= 15:
-                        break
-                    time.sleep(0.05)
+                    if consecutive_failures < READ_FAILURE_LIMIT:
+                        time.sleep(0.05)
+                        continue
+                    # The gate is left as it is: a fire may be what cut the camera off.
+                    if offline_since is None:
+                        offline_since = time.perf_counter()
+                        self._set_online(False)
+                    if isinstance(cap, PushCapture):
+                        # Uploaded frames resume by themselves; there is nothing to reopen.
+                        if time.perf_counter() - offline_since > BROWSER_GIVE_UP_SEC:
+                            break
+                    else:
+                        cap = self._reopen(cap, reconnect_attempts)
+                        reconnect_attempts += 1
                     continue
 
                 consecutive_failures = 0
+                if offline_since is not None:
+                    offline_since = None
+                    reconnect_attempts = 0
+                    if self.smoke_motion is not None:
+                        self.smoke_motion.reset()  # old frames would look like movement
+                    self._set_online(True)
                 now = time.perf_counter()
 
                 # Run YOLO11s + PersistenceGate at target sample_fps; reuse cached boxes between ticks.

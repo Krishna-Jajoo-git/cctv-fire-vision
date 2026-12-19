@@ -420,6 +420,67 @@
         }
       }
     },
+    "/api/v1/streams/{stream_id}/frames": {
+      "post": {
+        "tags": [
+          "streams"
+        ],
+        "summary": "Upload Frame",
+        "description": "Take one JPEG frame (the raw request body) for a browser webcam.\n\nResponds 404 when the camera or its session is gone, so the browser stops sending.",
+        "operationId": "upload_frame_api_v1_streams__stream_id__frames_post",
+        "parameters": [
+          {
+            "name": "stream_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Stream Id"
+            }
+          },
+          {
+            "name": "session",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Session"
+            }
+          },
+          {
+            "name": "token",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Token"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/infer/window": {
       "post": {
         "tags": [
@@ -777,6 +838,90 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/RelearnStreamResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/signup/request-code": {
+      "post": {
+        "tags": [
+          "signup"
+        ],
+        "summary": "Request Code",
+        "description": "Send a new 6-digit code to the address, replacing any earlier one.",
+        "operationId": "request_code_api_v1_signup_request_code_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SignupCodeRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SignupCodeResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/signup/verify": {
+      "post": {
+        "tags": [
+          "signup"
+        ],
+        "summary": "Verify",
+        "description": "Check the code and create the account. Each code works once.",
+        "operationId": "verify_api_v1_signup_verify_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SignupVerifyRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SignupVerifyResponse"
                 }
               }
             }
@@ -1355,6 +1500,92 @@
         ],
         "title": "ScanCamerasResponse",
         "description": "Result of probing connected USB/IP cameras."
+      },
+      "SignupCodeRequest": {
+        "properties": {
+          "email": {
+            "type": "string",
+            "maxLength": 254,
+            "title": "Email"
+          }
+        },
+        "type": "object",
+        "required": [
+          "email"
+        ],
+        "title": "SignupCodeRequest",
+        "description": "Ask for a sign-up code to be sent to ``email``."
+      },
+      "SignupCodeResponse": {
+        "properties": {
+          "delivery": {
+            "type": "string",
+            "enum": [
+              "email",
+              "log"
+            ],
+            "title": "Delivery"
+          },
+          "expires_in": {
+            "type": "integer",
+            "title": "Expires In"
+          }
+        },
+        "type": "object",
+        "required": [
+          "delivery",
+          "expires_in"
+        ],
+        "title": "SignupCodeResponse",
+        "description": "How the code was delivered and how many seconds it stays valid."
+      },
+      "SignupVerifyRequest": {
+        "properties": {
+          "email": {
+            "type": "string",
+            "maxLength": 254,
+            "title": "Email"
+          },
+          "code": {
+            "type": "string",
+            "maxLength": 6,
+            "minLength": 6,
+            "title": "Code"
+          },
+          "password": {
+            "type": "string",
+            "maxLength": 128,
+            "minLength": 6,
+            "title": "Password"
+          }
+        },
+        "type": "object",
+        "required": [
+          "email",
+          "code",
+          "password"
+        ],
+        "title": "SignupVerifyRequest",
+        "description": "The emailed code plus the password for the new account."
+      },
+      "SignupVerifyResponse": {
+        "properties": {
+          "email": {
+            "type": "string",
+            "title": "Email"
+          },
+          "account_created": {
+            "type": "boolean",
+            "title": "Account Created"
+          }
+        },
+        "type": "object",
+        "required": [
+          "email",
+          "account_created"
+        ],
+        "title": "SignupVerifyResponse",
+        "description": "The verified address; ``account_created`` is False in demo mode."
       },
       "SpatialDetectionSchema": {
         "properties": {

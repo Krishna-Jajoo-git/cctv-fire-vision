@@ -17,6 +17,7 @@ except ImportError:
 
 from backend import __version__
 from backend.api.routes import router
+from backend.api.signup import router as signup_router
 from backend.api.stream_manager import StreamManager
 
 
@@ -66,6 +67,7 @@ def create_app(config_path: Path = Path("shared/configs/config.yaml")) -> FastAP
     )
 
     application.include_router(router)
+    application.include_router(signup_router)
     return application
 
 

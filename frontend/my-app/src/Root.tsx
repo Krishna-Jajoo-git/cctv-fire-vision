@@ -1,6 +1,7 @@
 import { onIdTokenChanged } from 'firebase/auth'
 import { useEffect, useState } from 'react'
 import App from './App'
+import { stopWebcams } from './browserCamera'
 import { Demo } from './Demo'
 import { auth, isFirebaseConfigured, signOutFirebase } from './firebase/firebaseConfig'
 import { Home } from './Home'
@@ -94,6 +95,7 @@ export default function Root() {
 
   /** Forget the session and return to the homepage. Returns nothing. */
   function handleSignOut() {
+    stopWebcams()
     void signOutFirebase()
     sessionStorage.removeItem(USER_KEY)
     sessionStorage.removeItem(ROLE_KEY)

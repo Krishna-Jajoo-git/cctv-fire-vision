@@ -19,7 +19,7 @@ from typing import Dict, List
 
 from fastapi import APIRouter, HTTPException
 
-from backend.api.auth import allowed_emails, is_auth_enabled
+from backend.api.auth import admin_emails, allowed_emails, is_auth_enabled
 from backend.api.schemas import (
     SignupCodeRequest,
     SignupCodeResponse,
@@ -56,7 +56,7 @@ def _check_allowed(email: str) -> None:
     With ``AUTH_ENABLED=true`` an empty ``ALLOWED_EMAILS`` allows nobody, because every
     account can control the cameras.
     """
-    allowed = allowed_emails()
+    allowed = allowed_emails() | admin_emails()
     if (allowed and email not in allowed) or (not allowed and is_auth_enabled()):
         raise HTTPException(status_code=403, detail="This email is not approved to sign up.")
 

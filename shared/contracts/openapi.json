@@ -34,7 +34,7 @@
           "config"
         ],
         "summary": "Get Config",
-        "description": "Return active PersistenceGate and alarm configuration.",
+        "description": "Return active PersistenceGate and alarm configuration.\n\nThe webhook address works like a password, so it is blank for anyone but an admin.",
         "operationId": "get_config_api_v1_config_get",
         "parameters": [
           {

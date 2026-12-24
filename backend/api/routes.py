@@ -11,7 +11,7 @@ from fastapi.responses import FileResponse, StreamingResponse
 from pydantic import ValidationError
 
 from backend import __version__
-from backend.api.auth import require_auth, verify_websocket_auth
+from backend.api.auth import is_admin, require_admin, require_auth, verify_websocket_auth
 from backend.api.schemas import (
     AlertEventSchema,
     ConnectStreamRequest,
@@ -44,14 +44,19 @@ def _get_manager(request: Request) -> StreamManager:
     response_model=GateConfigSchema,
     tags=["config"],
 )
-def get_config(request: Request) -> GateConfigSchema:
-    """Return active PersistenceGate and alarm configuration."""
-    return _get_manager(request).get_config()
+def get_config(request: Request, claims: dict = Depends(require_auth)) -> GateConfigSchema:
+    """Return active PersistenceGate and alarm configuration.
+
+    The webhook address works like a password, so it is blank for anyone but an admin.
+    """
+    config = _get_manager(request).get_config()
+    return config if is_admin(claims) else config.model_copy(update={"webhook_url": None})
 
 
 @protected_router.patch(
     "/api/v1/config",
     response_model=GateConfigSchema,
+    dependencies=[Depends(require_admin)],
     tags=["config"],
 )
 def update_config(
@@ -90,6 +95,7 @@ def list_streams(request: Request) -> List[StreamInfoSchema]:
 @protected_router.post(
     "/api/v1/streams/scan",
     response_model=ScanCamerasResponse,
+    dependencies=[Depends(require_admin)],
     tags=["streams"],
 )
 def scan_streams(request: Request) -> ScanCamerasResponse:
@@ -123,6 +129,7 @@ def connect_stream(
 
 @protected_router.delete(
     "/api/v1/streams/{stream_id}",
+    dependencies=[Depends(require_admin)],
     tags=["streams"],
 )
 def disconnect_stream(stream_id: str, request: Request) -> dict[str, str]:
@@ -246,6 +253,7 @@ def metrics_summary(request: Request) -> MetricsSummaryResponse:
 @protected_router.post(
     "/api/v1/streams/{stream_id}/reset",
     response_model=ResetStreamResponse,
+    dependencies=[Depends(require_admin)],
     tags=["streams"],
 )
 def reset_stream(stream_id: str, request: Request) -> ResetStreamResponse:
@@ -258,6 +266,7 @@ def reset_stream(stream_id: str, request: Request) -> ResetStreamResponse:
 @protected_router.post(
     "/api/v1/streams/{stream_id}/relearn",
     response_model=RelearnStreamResponse,
+    dependencies=[Depends(require_admin)],
     tags=["streams"],
 )
 def relearn_stream(stream_id: str, request: Request) -> RelearnStreamResponse:

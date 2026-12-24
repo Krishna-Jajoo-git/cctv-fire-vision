@@ -191,7 +191,12 @@ export function CameraCard({ cam, apiBase, state, stale, onResetGate, onRelearn,
           alt={`${cam.name} live feed`}
           className={`w-full h-full object-contain block ${videoFailed ? 'invisible' : ''}`}
         />
-        {videoFailed && (
+        {cam.status === 'OFFLINE' && (
+          <p className="absolute inset-0 flex items-center justify-center bg-dark-surface-container-lowest text-[13px] text-warning">
+            Camera offline. Reconnecting…
+          </p>
+        )}
+        {videoFailed && cam.status !== 'OFFLINE' && (
           <p className="absolute inset-0 flex items-center justify-center text-[13px] text-dark-on-surface-variant">
             Video unavailable. Retrying…
           </p>

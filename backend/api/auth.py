@@ -3,23 +3,36 @@
 import os
 from typing import Any, Dict, Optional, Set
 
-from fastapi import HTTPException, Query, Request, WebSocket
+from fastapi import Depends, HTTPException, Query, Request, WebSocket
 
 _firebase_initialized = False
 
 
 def is_auth_enabled() -> bool:
-    """Return True when AUTH_ENABLED is set to a truthy value in the environment."""
-    return os.getenv("AUTH_ENABLED", "false").strip().lower() in (
-        "1",
-        "true",
-        "yes",
-    )
+    """Return True unless AUTH_ENABLED explicitly switches login off (it is on by default)."""
+    return os.getenv("AUTH_ENABLED", "true").strip().lower() not in ("0", "false", "no")
 
 
 def allowed_emails() -> Set[str]:
     """Return the lowercased addresses in ALLOWED_EMAILS (comma-separated); empty if unset."""
     return {e.strip().lower() for e in os.getenv("ALLOWED_EMAILS", "").split(",") if e.strip()}
+
+
+def admin_emails() -> Set[str]:
+    """Return the lowercased addresses in ADMIN_EMAILS (comma-separated); empty if unset."""
+    return {e.strip().lower() for e in os.getenv("ADMIN_EMAILS", "").split(",") if e.strip()}
+
+
+def is_admin(claims: Dict[str, Any]) -> bool:
+    """Return True if these token claims may change settings and manage cameras.
+
+    With login off everyone is an admin. With login on the address must be listed in
+    ADMIN_EMAILS and verified, so nobody is an admin while the list is empty.
+    """
+    if not is_auth_enabled():
+        return True
+    email = str(claims.get("email", "")).lower()
+    return bool(claims.get("email_verified")) and email in admin_emails()
 
 
 def _ensure_firebase_app() -> None:
@@ -49,9 +62,10 @@ def verify_firebase_token(token: str) -> Dict[str, Any]:
     from firebase_admin import auth as fb_auth
 
     claims = dict(fb_auth.verify_id_token(token))
-    allowed = allowed_emails()
-    # Firebase lets anyone register directly, so also require an approved, verified address.
-    if allowed and not (claims.get("email_verified") and str(claims.get("email", "")).lower() in allowed):
+    # Firebase lets anyone register directly, so require an approved, verified address.
+    # Empty lists therefore admit nobody.
+    allowed = allowed_emails() | admin_emails()
+    if not (claims.get("email_verified") and str(claims.get("email", "")).lower() in allowed):
         raise PermissionError("This account is not approved")
     return claims
 
@@ -92,6 +106,13 @@ def require_auth(
         raise HTTPException(
             status_code=401, detail=f"Invalid or expired token: {exc}"
         ) from exc
+
+
+def require_admin(claims: Dict[str, Any] = Depends(require_auth)) -> Dict[str, Any]:
+    """FastAPI dependency allowing only admins. Returns the claims; raises 403 otherwise."""
+    if not is_admin(claims):
+        raise HTTPException(status_code=403, detail="Only an admin can do this")
+    return claims
 
 
 async def verify_websocket_auth(websocket: WebSocket) -> Optional[Dict[str, Any]]:

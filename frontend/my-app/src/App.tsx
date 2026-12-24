@@ -183,8 +183,8 @@ interface AppProps {
 /**
  * Monitoring dashboard.
  * Inputs: a sign-out handler, whether this is the first screen after sign-in, and the role.
- * Returns: the dashboard element. This hides controls from a regular user in the UI only;
- * the backend has no login, so it is not a security boundary.
+ * Returns: the dashboard element. Hiding controls here is only for convenience; the
+ * backend enforces sign-in and admin rights itself (unless AUTH_ENABLED=false).
  */
 export function App({ onSignOut, firstRun = false, role = 'user', email = '', authToken = null }: AppProps) {
   const isAdmin = role === 'admin'
@@ -228,6 +228,7 @@ export function App({ onSignOut, firstRun = false, role = 'user', email = '', au
   // Flipped only when the value changes, so polling never re-renders the tree.
   const [stale, setStale] = useState(false)
 
+  const [signInRefused, setSignInRefused] = useState(false)
   const [busy, setBusy] = useState(false)
   const [errorMsg, setErrorMsg] = useState<string | null>(null)
   const [alarmRinging, setAlarmRinging] = useState(false)
@@ -412,6 +413,8 @@ export function App({ onSignOut, firstRun = false, role = 'user', email = '', au
         if (!configLoadedRef.current) void loadConfig()
       }
 
+      setSignInRefused(sRes.status === 401)
+
       if (sRes.ok) {
         const list = (await sRes.json()) as ApiStreamInfo[]
         for (const cam of list) {
@@ -495,7 +498,10 @@ export function App({ onSignOut, firstRun = false, role = 'user', email = '', au
       const res = await authFetch(`${API_BASE}/api/v1/streams/${encodeURIComponent(streamId)}`, {
         method: 'DELETE',
       })
-      if (!res.ok) removedByUserRef.current.delete(streamId)
+      if (!res.ok) {
+        removedByUserRef.current.delete(streamId)
+        setErrorMsg(res.status === 403 ? 'Only an admin can do this.' : `Could not stop ${streamId}.`)
+      }
       await pollBackend()
     } catch {
       removedByUserRef.current.delete(streamId)
@@ -789,6 +795,8 @@ export function App({ onSignOut, firstRun = false, role = 'user', email = '', au
           detectionOff={backendOnline && backendMode === 'mock'}
           lostCameras={Object.values(lostCameras)}
           onDismissLost={() => setLostCameras({})}
+          offlineCameras={streams.filter((s) => s.status === 'OFFLINE').map((s) => s.name)}
+          signInRefused={signInRefused}
           onViewCameras={() => setActiveTab('grid')}
         />
 

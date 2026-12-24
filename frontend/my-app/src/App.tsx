@@ -176,6 +176,8 @@ interface AppProps {
   role?: 'admin' | 'user'
   /** The signed-in address, shown next to the sign-out button. */
   email?: string
+  /** Optional Firebase ID token attached to API requests and MJPEG streams. */
+  authToken?: string | null
 }
 
 /**
@@ -184,8 +186,18 @@ interface AppProps {
  * Returns: the dashboard element. This hides controls from a regular user in the UI only;
  * the backend has no login, so it is not a security boundary.
  */
-export function App({ onSignOut, firstRun = false, role = 'user', email = '' }: AppProps) {
+export function App({ onSignOut, firstRun = false, role = 'user', email = '', authToken = null }: AppProps) {
   const isAdmin = role === 'admin'
+  const authFetch = useCallback(
+    (url: string, init: RequestInit = {}) => {
+      const headers = new Headers(init.headers)
+      if (authToken) {
+        headers.set('Authorization', `Bearer ${authToken}`)
+      }
+      return fetch(url, { ...init, headers })
+    },
+    [authToken],
+  )
   const [activeTab, setActiveTab] = useState<TabId>(() => tabFromHash(isAdmin))
   const [streams, setStreams] = useState<ApiStreamInfo[]>([])
   const [alerts, setAlerts] = useState<ApiAlertEvent[]>([])
@@ -363,7 +375,7 @@ export function App({ onSignOut, firstRun = false, role = 'user', email = '' }: 
 
   const loadConfig = useCallback(async () => {
     try {
-      const res = await fetch(`${API_BASE}/api/v1/config`)
+      const res = await authFetch(`${API_BASE}/api/v1/config`)
       if (res.ok) {
         const c = (await res.json()) as ApiGateConfig
         setConfig(c)
@@ -377,15 +389,15 @@ export function App({ onSignOut, firstRun = false, role = 'user', email = '' }: 
     } catch {
       // Ignore transient errors
     }
-  }, [])
+  }, [authFetch])
 
   const pollBackend = useCallback(async () => {
     try {
       const [hRes, sRes, aRes, mRes] = await Promise.all([
         fetch(`${API_BASE}/health`),
-        fetch(`${API_BASE}/api/v1/streams`),
-        fetch(`${API_BASE}/api/v1/alerts`),
-        fetch(`${API_BASE}/api/v1/metrics/summary`),
+        authFetch(`${API_BASE}/api/v1/streams`),
+        authFetch(`${API_BASE}/api/v1/alerts`),
+        authFetch(`${API_BASE}/api/v1/metrics/summary`),
       ])
 
       const health = hRes.ok
@@ -436,7 +448,7 @@ export function App({ onSignOut, firstRun = false, role = 'user', email = '' }: 
     } catch {
       setBackendOnline(false)
     }
-  }, [triggerAlarm, trackCameras, loadConfig])
+  }, [triggerAlarm, trackCameras, loadConfig, authFetch])
 
   useEffect(() => {
     const initTimer = window.setTimeout(() => {
@@ -462,7 +474,7 @@ export function App({ onSignOut, firstRun = false, role = 'user', email = '' }: 
     setErrorMsg(null)
     setBusy(true)
     try {
-      const res = await fetch(`${API_BASE}/api/v1/streams/scan`, { method: 'POST' })
+      const res = await authFetch(`${API_BASE}/api/v1/streams/scan`, { method: 'POST' })
       if (!res.ok) setErrorMsg('USB camera scan failed.')
       await pollBackend()
     } catch {
@@ -480,7 +492,7 @@ export function App({ onSignOut, firstRun = false, role = 'user', email = '' }: 
     // Marked before the request so a poll in between does not report it as lost.
     removedByUserRef.current.add(streamId)
     try {
-      const res = await fetch(`${API_BASE}/api/v1/streams/${encodeURIComponent(streamId)}`, {
+      const res = await authFetch(`${API_BASE}/api/v1/streams/${encodeURIComponent(streamId)}`, {
         method: 'DELETE',
       })
       if (!res.ok) removedByUserRef.current.delete(streamId)
@@ -502,7 +514,7 @@ export function App({ onSignOut, firstRun = false, role = 'user', email = '' }: 
     for (const { stream_id } of streams) {
       removedByUserRef.current.add(stream_id)
       try {
-        const res = await fetch(`${API_BASE}/api/v1/streams/${encodeURIComponent(stream_id)}`, { method: 'DELETE' })
+        const res = await authFetch(`${API_BASE}/api/v1/streams/${encodeURIComponent(stream_id)}`, { method: 'DELETE' })
         if (!res.ok) throw new Error('disconnect failed')
       } catch {
         removedByUserRef.current.delete(stream_id)
@@ -518,7 +530,7 @@ export function App({ onSignOut, firstRun = false, role = 'user', email = '' }: 
     if (mutatingRef.current) return
     mutatingRef.current = true
     try {
-      const res = await fetch(`${API_BASE}/api/v1/streams/${encodeURIComponent(streamId)}/reset`, {
+      const res = await authFetch(`${API_BASE}/api/v1/streams/${encodeURIComponent(streamId)}/reset`, {
         method: 'POST',
       })
       if (!res.ok) setErrorMsg(`Could not reset the gate on ${streamId}.`)
@@ -543,7 +555,7 @@ export function App({ onSignOut, firstRun = false, role = 'user', email = '' }: 
     if (!sure) return
     mutatingRef.current = true
     try {
-      const res = await fetch(`${API_BASE}/api/v1/streams/${encodeURIComponent(streamId)}/relearn`, {
+      const res = await authFetch(`${API_BASE}/api/v1/streams/${encodeURIComponent(streamId)}/relearn`, {
         method: 'POST',
       })
       if (!res.ok) setErrorMsg(`Could not restart learning on ${streamId}.`)
@@ -570,7 +582,7 @@ export function App({ onSignOut, firstRun = false, role = 'user', email = '' }: 
       return
     }
     try {
-      const res = await fetch(`${API_BASE}/api/v1/config`, {
+      const res = await authFetch(`${API_BASE}/api/v1/config`, {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -839,6 +851,7 @@ export function App({ onSignOut, firstRun = false, role = 'user', email = '' }: 
                       onRelearn={handleRelearn}
                       onDisconnect={handleDisconnect}
                       canManage={isAdmin}
+                      authToken={authToken}
                     />
                   ))}
                 </section>
@@ -1095,6 +1108,7 @@ export function App({ onSignOut, firstRun = false, role = 'user', email = '' }: 
       {showSetup && (
         <SetupDialog
           apiBase={API_BASE}
+          authToken={authToken}
           firstRun={firstRun && streams.length === 0}
           onConnected={pollBackend}
           onClose={() => setShowSetup(false)}

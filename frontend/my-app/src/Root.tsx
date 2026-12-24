@@ -1,6 +1,9 @@
+import { onIdTokenChanged } from 'firebase/auth'
 import { useEffect, useState } from 'react'
 import App from './App'
+import { stopWebcams } from './browserCamera'
 import { Demo } from './Demo'
+import { auth, isFirebaseConfigured, signOutFirebase } from './firebase/firebaseConfig'
 import { Home } from './Home'
 import { About, Contact, HowItWorks, Privacy, Solutions, Terms } from './InfoPages'
 import { Login, type Role } from './Login'
@@ -33,9 +36,27 @@ export default function Root() {
   const [user, setUser] = useState(() => sessionStorage.getItem(USER_KEY))
   // Anything other than a stored "admin" is treated as a plain user.
   const [role, setRole] = useState<Role>(() => (sessionStorage.getItem(ROLE_KEY) === 'admin' ? 'admin' : 'user'))
+  const [authToken, setAuthToken] = useState<string | null>(null)
   const [route, setRoute] = useState<Route>(() => routeFromHash(window.location.hash))
   // True only for the sign-in that just happened, so a reload does not reopen the setup.
   const [justSignedIn, setJustSignedIn] = useState(false)
+
+  // Keep Firebase ID token fresh automatically when Firebase Auth is active.
+  useEffect(() => {
+    if (!isFirebaseConfigured || !auth) return
+    return onIdTokenChanged(auth, async (fbUser) => {
+      if (fbUser) {
+        const token = await fbUser.getIdToken()
+        setAuthToken(token)
+        if (fbUser.email) {
+          sessionStorage.setItem(USER_KEY, fbUser.email)
+          setUser(fbUser.email)
+        }
+      } else {
+        setAuthToken(null)
+      }
+    })
+  }, [])
 
   // Follow the address bar, so links, Back and Forward all change the page.
   useEffect(() => {
@@ -60,12 +81,13 @@ export default function Root() {
     if (!user) document.title = titles[route]
   }, [route, user])
 
-  /** Remember the signed-in address and role. Inputs: email, role. Returns nothing. */
-  function handleLogin(email: string, newRole: Role) {
+  /** Remember the signed-in address, role, and optional JWT. */
+  function handleLogin(email: string, newRole: Role, token?: string | null) {
     sessionStorage.setItem(USER_KEY, email)
     sessionStorage.setItem(ROLE_KEY, newRole)
     setUser(email)
     setRole(newRole)
+    setAuthToken(token ?? null)
     setJustSignedIn(true)
     // Leave "#/login" behind so the dashboard starts on its own default tab.
     window.location.hash = ''
@@ -73,16 +95,19 @@ export default function Root() {
 
   /** Forget the session and return to the homepage. Returns nothing. */
   function handleSignOut() {
+    stopWebcams()
+    void signOutFirebase()
     sessionStorage.removeItem(USER_KEY)
     sessionStorage.removeItem(ROLE_KEY)
     setUser(null)
+    setAuthToken(null)
     setJustSignedIn(false)
     window.location.hash = '#/'
     setRoute('home')
   }
 
   // The dashboard is unmounted while signed out, so it neither polls nor sounds alarms.
-  if (user) return <App onSignOut={handleSignOut} firstRun={justSignedIn} role={role} email={user} />
+  if (user) return <App onSignOut={handleSignOut} firstRun={justSignedIn} role={role} email={user} authToken={authToken} />
 
   return (
     <SiteLayout route={route}>

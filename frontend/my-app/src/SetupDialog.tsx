@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import { BROWSER_SOURCE, openWebcam, sendWebcam } from './browserCamera'
 import { PLACE_GROUPS } from './places'
 
 /**
@@ -14,7 +15,8 @@ const PLACES: ReadonlyArray<readonly [string, string, 'indoor' | 'outdoor', stri
 ]
 
 const SOURCE_PRESETS = [
-  { label: 'USB camera', value: '0' },
+  { label: "This device's webcam", value: BROWSER_SOURCE },
+  { label: 'USB camera on the server', value: '0' },
   { label: 'Phone over Wi-Fi', value: 'http://192.168.1.25:8080/video' },
   { label: 'RTSP camera', value: 'rtsp://192.168.1.50:554/stream1' },
   { label: 'Video file', value: 'outputs/demo.mp4' },
@@ -30,6 +32,7 @@ interface CameraAnswers {
 interface SetupDialogProps {
   /** Base URL of the backend API. */
   apiBase: string
+  authToken?: string | null
   /** True right after sign-in, when no camera has been added yet. */
   firstRun: boolean
   /** Called after the camera connected, so the caller can refresh its list. */
@@ -90,7 +93,7 @@ function Choice<T extends string>({ legend, name, value, options, onChange }: Ch
  * and when phone alarms go out; they never switch detection off.
  * Inputs: SetupDialogProps. Returns: the dialog element.
  */
-export function SetupDialog({ apiBase, firstRun, onConnected, onClose }: SetupDialogProps) {
+export function SetupDialog({ apiBase, authToken = null, firstRun, onConnected, onClose }: SetupDialogProps) {
   const [source, setSource] = useState('')
   const [name, setName] = useState('')
   const [answers, setAnswers] = useState<CameraAnswers>({
@@ -125,11 +128,24 @@ export function SetupDialog({ apiBase, firstRun, onConnected, onClose }: SetupDi
     }
     setError(null)
     setBusy(true)
+    let media: MediaStream | null = null
     try {
+      if (source.trim() === BROWSER_SOURCE) {
+        try {
+          media = await openWebcam()
+        } catch (err) {
+          setError((err as Error).message)
+          return
+        }
+      }
+      // Each browser camera gets its own source, so two people never share one.
+      const sent = media ? `${BROWSER_SOURCE}:${Math.random().toString(36).slice(2, 10)}` : source.trim()
+      const headers: Record<string, string> = { 'Content-Type': 'application/json' }
+      if (authToken) headers.Authorization = `Bearer ${authToken}`
       const res = await fetch(`${apiBase}/api/v1/streams/connect`, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ source: source.trim(), name: name.trim() || undefined, answers }),
+        headers,
+        body: JSON.stringify({ source: sent, name: name.trim() || undefined, answers }),
       })
       if (!res.ok) {
         // A rejected answer comes back as a list; a camera that will not open as a string.
@@ -137,11 +153,17 @@ export function SetupDialog({ apiBase, firstRun, onConnected, onClose }: SetupDi
         setError(typeof body.detail === 'string' ? body.detail : 'The camera could not be added.')
         return
       }
+      if (media) {
+        const info = (await res.json()) as { video_url: string }
+        sendWebcam(apiBase, info.video_url, media, authToken)
+        media = null // now owned by sendWebcam
+      }
       await onConnected()
       onClose()
     } catch {
       setError(`Cannot reach the backend at ${apiBase}.`)
     } finally {
+      media?.getTracks().forEach((t) => t.stop()) // the camera did not connect
       setBusy(false)
     }
   }

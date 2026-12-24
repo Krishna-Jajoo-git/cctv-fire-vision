@@ -6,6 +6,28 @@
     "version": "0.1.0"
   },
   "paths": {
+    "/health": {
+      "get": {
+        "tags": [
+          "system"
+        ],
+        "summary": "Health",
+        "description": "Return service health, CUDA availability, and active stream count.",
+        "operationId": "health_health_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HealthResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/config": {
       "get": {
         "tags": [
@@ -14,6 +36,24 @@
         "summary": "Get Config",
         "description": "Return active PersistenceGate and alarm configuration.",
         "operationId": "get_config_api_v1_config_get",
+        "parameters": [
+          {
+            "name": "token",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Token"
+            }
+          }
+        ],
         "responses": {
           "200": {
             "description": "Successful Response",
@@ -21,6 +61,16 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/GateConfigSchema"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
                 }
               }
             }
@@ -34,15 +84,33 @@
         "summary": "Update Config",
         "description": "Update runtime decision gate thresholds or alarm duration.",
         "operationId": "update_config_api_v1_config_patch",
+        "parameters": [
+          {
+            "name": "token",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Token"
+            }
+          }
+        ],
         "requestBody": {
+          "required": true,
           "content": {
             "application/json": {
               "schema": {
                 "$ref": "#/components/schemas/UpdateGateConfigRequest"
               }
             }
-          },
-          "required": true
+          }
         },
         "responses": {
           "200": {
@@ -68,28 +136,6 @@
         }
       }
     },
-    "/health": {
-      "get": {
-        "tags": [
-          "system"
-        ],
-        "summary": "Health",
-        "description": "Return service health, CUDA availability, and active stream count.",
-        "operationId": "health_health_get",
-        "responses": {
-          "200": {
-            "description": "Successful Response",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HealthResponse"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
     "/api/v1/streams": {
       "get": {
         "tags": [
@@ -98,17 +144,45 @@
         "summary": "List Streams",
         "description": "List only currently connected and active camera streams.",
         "operationId": "list_streams_api_v1_streams_get",
+        "parameters": [
+          {
+            "name": "token",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Token"
+            }
+          }
+        ],
         "responses": {
           "200": {
             "description": "Successful Response",
             "content": {
               "application/json": {
                 "schema": {
+                  "type": "array",
                   "items": {
                     "$ref": "#/components/schemas/StreamInfoSchema"
                   },
-                  "type": "array",
                   "title": "Response List Streams Api V1 Streams Get"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
                 }
               }
             }
@@ -124,6 +198,24 @@
         "summary": "Scan Streams",
         "description": "Probe connected USB/UVC cameras and return updated active stream list.",
         "operationId": "scan_streams_api_v1_streams_scan_post",
+        "parameters": [
+          {
+            "name": "token",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Token"
+            }
+          }
+        ],
         "responses": {
           "200": {
             "description": "Successful Response",
@@ -131,6 +223,16 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/ScanCamerasResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
                 }
               }
             }
@@ -146,15 +248,33 @@
         "summary": "Connect Stream",
         "description": "Connect a USB index, RTSP URL, HTTP phone stream, or local video file.",
         "operationId": "connect_stream_api_v1_streams_connect_post",
+        "parameters": [
+          {
+            "name": "token",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Token"
+            }
+          }
+        ],
         "requestBody": {
+          "required": true,
           "content": {
             "application/json": {
               "schema": {
                 "$ref": "#/components/schemas/ConnectStreamRequest"
               }
             }
-          },
-          "required": true
+          }
         },
         "responses": {
           "200": {
@@ -196,6 +316,22 @@
             "schema": {
               "type": "string",
               "title": "Stream Id"
+            }
+          },
+          {
+            "name": "token",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Token"
             }
           }
         ],
@@ -244,6 +380,22 @@
               "type": "string",
               "title": "Stream Id"
             }
+          },
+          {
+            "name": "token",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Token"
+            }
           }
         ],
         "responses": {
@@ -268,6 +420,67 @@
         }
       }
     },
+    "/api/v1/streams/{stream_id}/frames": {
+      "post": {
+        "tags": [
+          "streams"
+        ],
+        "summary": "Upload Frame",
+        "description": "Take one JPEG frame (the raw request body) for a browser webcam.\n\nResponds 404 when the camera or its session is gone, so the browser stops sending.",
+        "operationId": "upload_frame_api_v1_streams__stream_id__frames_post",
+        "parameters": [
+          {
+            "name": "stream_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Stream Id"
+            }
+          },
+          {
+            "name": "session",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Session"
+            }
+          },
+          {
+            "name": "token",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Token"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/infer/window": {
       "post": {
         "tags": [
@@ -276,15 +489,33 @@
         "summary": "Infer Window",
         "description": "Run window inference and PersistenceGate evaluation.",
         "operationId": "infer_window_api_v1_infer_window_post",
+        "parameters": [
+          {
+            "name": "token",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Token"
+            }
+          }
+        ],
         "requestBody": {
+          "required": true,
           "content": {
             "application/json": {
               "schema": {
                 "$ref": "#/components/schemas/WindowInferenceRequest"
               }
             }
-          },
-          "required": true
+          }
         },
         "responses": {
           "200": {
@@ -350,6 +581,22 @@
               ],
               "title": "State"
             }
+          },
+          {
+            "name": "token",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Token"
+            }
           }
         ],
         "responses": {
@@ -380,6 +627,63 @@
         }
       }
     },
+    "/api/v1/alerts/{event_id}/snapshot": {
+      "get": {
+        "tags": [
+          "alerts"
+        ],
+        "summary": "Get Alert Snapshot",
+        "description": "Return the saved JPEG snapshot for a specific confirmed alert event.",
+        "operationId": "get_alert_snapshot_api_v1_alerts__event_id__snapshot_get",
+        "parameters": [
+          {
+            "name": "event_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Event Id"
+            }
+          },
+          {
+            "name": "token",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Token"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/metrics/summary": {
       "get": {
         "tags": [
@@ -388,6 +692,24 @@
         "summary": "Metrics Summary",
         "description": "Return evaluation metrics, FAH 95% Poisson CI, and latency summary.\n\nResponds 404 when no evaluation results exist, so no figure is made up.",
         "operationId": "metrics_summary_api_v1_metrics_summary_get",
+        "parameters": [
+          {
+            "name": "token",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Token"
+            }
+          }
+        ],
         "responses": {
           "200": {
             "description": "Successful Response",
@@ -401,6 +723,16 @@
           },
           "404": {
             "description": "No evaluation has been run yet"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
           }
         }
       }
@@ -421,6 +753,22 @@
             "schema": {
               "type": "string",
               "title": "Stream Id"
+            }
+          },
+          {
+            "name": "token",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Token"
             }
           }
         ],
@@ -465,6 +813,22 @@
               "type": "string",
               "title": "Stream Id"
             }
+          },
+          {
+            "name": "token",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Token"
+            }
           }
         ],
         "responses": {
@@ -474,6 +838,90 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/RelearnStreamResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/signup/request-code": {
+      "post": {
+        "tags": [
+          "signup"
+        ],
+        "summary": "Request Code",
+        "description": "Send a new 6-digit code to the address, replacing any earlier one.",
+        "operationId": "request_code_api_v1_signup_request_code_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SignupCodeRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SignupCodeResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/signup/verify": {
+      "post": {
+        "tags": [
+          "signup"
+        ],
+        "summary": "Verify",
+        "description": "Check the code and create the account. Each code works once.",
+        "operationId": "verify_api_v1_signup_verify_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SignupVerifyRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SignupVerifyResponse"
                 }
               }
             }
@@ -558,6 +1006,17 @@
               }
             ],
             "title": "Verification"
+          },
+          "snapshot_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Snapshot Url"
           }
         },
         "type": "object",
@@ -1041,6 +1500,92 @@
         ],
         "title": "ScanCamerasResponse",
         "description": "Result of probing connected USB/IP cameras."
+      },
+      "SignupCodeRequest": {
+        "properties": {
+          "email": {
+            "type": "string",
+            "maxLength": 254,
+            "title": "Email"
+          }
+        },
+        "type": "object",
+        "required": [
+          "email"
+        ],
+        "title": "SignupCodeRequest",
+        "description": "Ask for a sign-up code to be sent to ``email``."
+      },
+      "SignupCodeResponse": {
+        "properties": {
+          "delivery": {
+            "type": "string",
+            "enum": [
+              "email",
+              "log"
+            ],
+            "title": "Delivery"
+          },
+          "expires_in": {
+            "type": "integer",
+            "title": "Expires In"
+          }
+        },
+        "type": "object",
+        "required": [
+          "delivery",
+          "expires_in"
+        ],
+        "title": "SignupCodeResponse",
+        "description": "How the code was delivered and how many seconds it stays valid."
+      },
+      "SignupVerifyRequest": {
+        "properties": {
+          "email": {
+            "type": "string",
+            "maxLength": 254,
+            "title": "Email"
+          },
+          "code": {
+            "type": "string",
+            "maxLength": 6,
+            "minLength": 6,
+            "title": "Code"
+          },
+          "password": {
+            "type": "string",
+            "maxLength": 128,
+            "minLength": 6,
+            "title": "Password"
+          }
+        },
+        "type": "object",
+        "required": [
+          "email",
+          "code",
+          "password"
+        ],
+        "title": "SignupVerifyRequest",
+        "description": "The emailed code plus the password for the new account."
+      },
+      "SignupVerifyResponse": {
+        "properties": {
+          "email": {
+            "type": "string",
+            "title": "Email"
+          },
+          "account_created": {
+            "type": "boolean",
+            "title": "Account Created"
+          }
+        },
+        "type": "object",
+        "required": [
+          "email",
+          "account_created"
+        ],
+        "title": "SignupVerifyResponse",
+        "description": "The verified address; ``account_created`` is False in demo mode."
       },
       "SpatialDetectionSchema": {
         "properties": {

@@ -113,6 +113,8 @@ DISABLE_CAMERA_PROBE=1 .venv/bin/python -m uvicorn backend.api.app:app --host 12
 npm --prefix frontend/my-app run dev -- --host 127.0.0.1 --port 5173
 ```
 
+**Login is on by default.** For local demo use, put `AUTH_ENABLED=false` in a `.env` file in the project folder. On a server, leave it on, set up Firebase, and list addresses in `ALLOWED_EMAILS` (may use the app) and `ADMIN_EMAILS` (may change settings and stop cameras).
+
 Open http://127.0.0.1:5173. Choose **Demo** for the recorded station, or **Login** (`admin@gmail.com` / `admin` for admin, any other Gmail address for a user). A video file path works as a camera source.
 
 Windows steps are in [RUN_GUIDE.md](RUN_GUIDE.md).

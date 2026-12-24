@@ -19,6 +19,10 @@ interface StatusBannersProps {
   /** Names of cameras that disappeared without the user disconnecting them. */
   lostCameras: string[]
   onDismissLost: () => void
+  /** Names of cameras that stopped sending video and are being reconnected. */
+  offlineCameras: string[]
+  /** True when the server refused this sign-in. */
+  signInRefused: boolean
   onViewCameras: () => void
 }
 
@@ -39,6 +43,8 @@ export function StatusBanners({
   detectionOff,
   lostCameras,
   onDismissLost,
+  offlineCameras,
+  signInRefused,
   onViewCameras,
 }: StatusBannersProps) {
   return (
@@ -75,6 +81,18 @@ export function StatusBanners({
             Connection lost. This screen is not live
             {lastUpdate ? `; last update at ${lastUpdate}.` : '; no data received yet.'}
           </span>
+        </div>
+      )}
+
+      {signInRefused && (
+        <div className={`${bannerClass} bg-critical text-on-critical`}>
+          <span>The server refused this sign-in, so nothing here is being updated. Sign out and use an approved account.</span>
+        </div>
+      )}
+
+      {offlineCameras.length > 0 && (
+        <div className={`${bannerClass} bg-warning text-on-warning`}>
+          <span>Camera offline: {offlineCameras.join(', ')}. Not monitored; reconnecting.</span>
         </div>
       )}
 

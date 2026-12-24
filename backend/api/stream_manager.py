@@ -7,7 +7,7 @@ import threading
 import time
 import urllib.request
 from pathlib import Path
-from typing import Any, Dict, List, Literal, Optional, Set, Union
+from typing import Tuple, Any, Dict, List, Literal, Optional, Set, Union
 
 import yaml
 
@@ -40,6 +40,8 @@ from backend.decision.persistence_gate import PersistenceGate
 from backend.decision.state import AlertState, FrameEvidence
 
 logger = logging.getLogger(__name__)
+
+WEBHOOK_RETRY_DELAYS_SEC = (2.0, 10.0, 30.0)  # waits between delivery attempts
 
 
 def _load_yaml_config(config_path: Path) -> Dict[str, Any]:
@@ -84,6 +86,8 @@ class StreamManager:
         self.temporal_cfg = self.config.get("temporal_model", {})
         self._workers_lock = threading.Lock()
         self._model_lock = threading.Lock()
+        self._closing = threading.Event()
+        self.webhook_retry_delays: Tuple[float, ...] = WEBHOOK_RETRY_DELAYS_SEC
         self.cuda: bool = _cuda_available()
         self.yolo_model: Any = self._load_yolo_model()
         self.mode: Literal["mock", "live"] = self._resolve_mode()
@@ -134,30 +138,63 @@ class StreamManager:
         use_proto = bool(self.alarm_cfg.get("use_prototype_duration", False))
         return proto_sec if use_proto else default_sec
 
-    def _dispatch_alarm_webhook(self, alert: AlertEventSchema) -> None:
-        """Send a non-blocking HTTP POST notification when an alarm webhook is configured."""
-        if not self.webhook_url:
-            return
+    def send_webhook(self, title: str, message: str) -> Optional[threading.Thread]:
+        """Send a notification in the background, retrying if delivery fails.
+
+        Args:
+            title: Notification title.
+            message: Notification text.
+
+        Returns:
+            The delivery thread, or None when no webhook is configured.
+        """
+        url = self.webhook_url
+        if not url:
+            return None
 
         def _send() -> None:
-            try:
-                body = (
-                    f"ALERT [{alert.stream_id}] {alert.state.value.upper()} "
-                    f"stage {alert.stage} "
-                    f"(conf={alert.confidence:.2f}, duration={alert.alarm_duration_sec}s)"
-                ).encode("utf-8")
-                req = urllib.request.Request(
-                    self.webhook_url,
-                    data=body,
-                    headers={"Title": "CCTV Fire/Smoke Alert", "Priority": "urgent"},
-                    method="POST",
-                )
-                urllib.request.urlopen(req, timeout=3)
-            except Exception:
-                # Never interrupt real-time inference if webhook delivery fails.
-                pass
+            """Try once, then once after each retry delay, until delivered or shut down."""
+            delays = (0.0, *self.webhook_retry_delays)
+            for attempt, delay in enumerate(delays, start=1):
+                if delay and self._closing.wait(delay):
+                    return
+                try:
+                    request = urllib.request.Request(
+                        url,
+                        data=message.encode("utf-8"),
+                        headers={"Title": title, "Priority": "urgent"},
+                        method="POST",
+                    )
+                    with urllib.request.urlopen(request, timeout=5):
+                        return
+                except Exception as exc:
+                    # The address is secret, so only the error type is logged.
+                    logger.warning("Notification attempt %d failed: %s", attempt, type(exc).__name__)
+            logger.error("Notification not delivered after %d attempts: %s", len(delays), message)
 
-        threading.Thread(target=_send, daemon=True).start()
+        thread = threading.Thread(target=_send, daemon=True)
+        thread.start()
+        return thread
+
+    def _dispatch_alarm_webhook(self, alert: AlertEventSchema) -> None:
+        """Send the notification for one alert."""
+        self.send_webhook(
+            "CCTV Fire/Smoke Alert",
+            f"ALERT [{alert.stream_id}] {alert.state.value.upper()} stage {alert.stage} "
+            f"(conf={alert.confidence:.2f}, duration={alert.alarm_duration_sec}s)",
+        )
+
+    def _on_camera_status(self, worker: CameraWorker, online: bool) -> None:
+        """Warn by notification when a camera stops sending video, and when it returns."""
+        if online:
+            logger.info("%s is sending video again.", worker.stream_id)
+            self.send_webhook("CCTV camera back online", f"[{worker.stream_id}] {worker.name} is monitored again.")
+        else:
+            logger.warning("%s stopped sending video.", worker.stream_id)
+            self.send_webhook(
+                "CCTV camera offline",
+                f"[{worker.stream_id}] {worker.name} stopped sending video. It is not being monitored.",
+            )
 
     def _resolve_mode(self) -> Literal["mock", "live"]:
         env_mock = os.getenv("MOCK_MODE", "").strip().lower()
@@ -308,6 +345,7 @@ class StreamManager:
                     alarm_duration_sec=self.alarm_duration_sec,
                     model_lock=self._model_lock,
                     on_alert=self._record_alert,
+                    on_status=self._on_camera_status,
                     smoke_motion=self._build_smoke_motion(),
                     image_size=self._detector_image_size(),
                     severity=self._build_severity(profile),
@@ -396,6 +434,7 @@ class StreamManager:
 
     def shutdown(self) -> None:
         """Stop all active camera worker threads cleanly on app shutdown."""
+        self._closing.set()  # abandon pending notification retries
         with self._workers_lock:
             workers = list(self.workers.values())
             self.workers.clear()

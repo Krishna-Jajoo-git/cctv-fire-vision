@@ -124,6 +124,7 @@ cctv-fire-vision/
 ├── docs/
 │   ├── TECHNICAL_GUIDE.md
 │   ├── TODO.md
+│   ├── IMPROVEMENT_PLAN.md
 │   ├── PROJECT_CONDITION.md
 │   ├── AIM_FULFILLMENT_STATUS.md
 │   ├── PROBLEMS.md
@@ -135,6 +136,7 @@ cctv-fire-vision/
 │   ├── __init__.py
 │   ├── test_signup.py
 │   ├── test_browser_camera.py
+│   ├── test_reliability.py
 │   ├── test_api.py
 │   ├── test_gate.py
 │   ├── conftest.py
@@ -257,6 +259,7 @@ cctv-fire-vision/
 | `run_eval.py` | **Main evaluation CLI entrypoint** (`load_config()`, `parse_args()`, `main()`) and default `Dockerfile`/`Dockerfile.cpu` `CMD`. Loads `shared/configs/config.yaml`, initializes `get_logger()` and `set_seed()`, validates config with `--dry-run`, and serves as the Phase 2 hook for full dataset evaluation (`mAP`, `TTD`, `FAH` + 95% Poisson CI). |
 | `tests/test_api.py` | FastAPI REST & WebSocket integration tests (`TestBackendAPI`), including connecting a camera with onboarding answers. |
 | `tests/test_signup.py` | Sign-up code checks: single use, expiry, attempt and resend limits, approved-email rules. |
+| `tests/test_reliability.py` | Login on by default, server-side admin rights, camera reconnect and notification retries. |
 | `tests/test_browser_camera.py` | Browser webcam checks: frame buffering, upload size, session and removal. |
 | `tests/test_gate.py` | `PersistenceGate`, 4-state enum, and Phase 2 stub unit tests (`TestPersistenceGate`). |
 | `tests/test_metrics.py` | Binary metrics, TTD, FAH, Poisson CI, and ECE stub unit tests (`TestMetrics`). |
@@ -283,6 +286,7 @@ cctv-fire-vision/
 | `.gitignore` / `.dockerignore` | Excludes `.venv/`, caches, weights, and large local data from Git and Docker build contexts. |
 | `.env.example` / `frontend/my-app/.env.example` | Environment variable templates for Backend (`AUTH_ENABLED`, Firebase Admin, alerts) and Frontend (`VITE_API_BASE`, Firebase Web SDK). |
 | `docs/TECHNICAL_GUIDE.md` | This guide — complete tree, folder roles, and file-by-file reference. |
+| `docs/IMPROVEMENT_PLAN.md` | Improvement areas by priority, biggest challenges, cost-effectiveness for industry and roadmap. |
 | `docs/PROJECT_CONDITION.md` | Honest snapshot of what currently works live, what is still a stub/untrained, verified test/build results, and active faults. |
 | `docs/AIM_FULFILLMENT_STATUS.md` | Progress tracker mapping each research objective/aim to implemented features and remaining gaps. |
 | `docs/PROBLEMS.md` | Verified fault analysis log (severity, root cause, impact, and proposed fixes awaiting approval). |
